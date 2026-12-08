@@ -73,6 +73,11 @@ nav button.on{color:var(--green);border-bottom-color:var(--gold);font-weight:700
 .whoami{font-size:12.5px;font-weight:700;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .hbtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:12.5px;color:var(--mut);white-space:nowrap}
 .hbtn:hover{border-color:var(--green);color:var(--green)}
+.hbtn:disabled{opacity:.4;cursor:default;border-color:var(--line);color:var(--mut)}
+.sorth{border:0;background:none;padding:0;margin:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.sorth .sarr{font-size:10px;opacity:.55;letter-spacing:0}
+.sorth:hover,.sorth.on{color:var(--green)}
+.sorth.on .sarr,.sorth:hover .sarr{opacity:1}
 main{max-width:1400px;margin:0 auto;padding:20px 20px 60px}
 #gbanner{max-width:1400px;margin:0 auto;padding:0 20px}
 #gbanner .banner{margin-top:14px;background:#fff;color:var(--mut);box-shadow:var(--shadow);border-radius:var(--r);padding:9px 16px;font-size:13px}
@@ -346,6 +351,7 @@ table.tb{border-collapse:collapse;width:100%;min-width:900px}
     <button type="button" class="mark" data-act="go" data-h="" aria-label="All roadshows"><img class="glogo" alt=""><div><b>Greenstone</b><span>Roadshows</span></div></button>
     <nav id="nav" aria-label="Sections"></nav>
     <div class="hspace"></div>
+    <button class="hbtn" type="button" id="undo" data-act="undo" disabled>Undo</button>
     <span class="chip-save" id="chip">Live</span>
     <span class="whoami" id="whoami"></span>
     <button class="hbtn" type="button" data-act="settings">Settings</button>
@@ -548,8 +554,11 @@ async function reload(){
 /* every change: apply on screen, then write it and its log line */
 function commit(what, ctx, apply, write, quiet){
   if (!canEdit){ toast('View-only access. Changes are not saved.'); render(true); return false; }
+  const before = undoing ? null : snap();
   apply();
   ctx = ctx || {};
+  if (before){ const d = diffSnap(before, snap()); if (d.length){ undoStack.push({ what:what||'change', ctx, d }); if (undoStack.length>30) undoStack.shift(); } }
+  updateUndo();
   if (what) S.log.unshift({ at:new Date().toISOString(), user_name:me.name, action:what, roadshow_id:ctx.rs||null, investor_id:ctx.inv||null });
   if (!quiet) render(true);
   pending++; updateChip();
@@ -568,6 +577,98 @@ function commit(what, ctx, apply, write, quiet){
   });
   return true;
 }
+/* undo: every change records what it altered, so the last ones can be reversed */
+const UT = [['roadshows','roadshows',['id']],['days','roadshow_days',['id']],['investors','investors',['id']],['rms','rms',['id']],['ri','roadshow_investors',['roadshow_id','investor_id']],['meetings','meetings',['id']]];
+let undoStack = [], undoing = false;
+const ukey = (ks,row) => ks.map(k=>row[k]).join('|');
+const uwhere = (q,ks,row) => ks.reduce((a,k)=>a.eq(k,row[k]), q);
+function snap(){ const o = {}; UT.forEach(([k,,ks])=>{ const m = new Map(); S[k].forEach(r=>m.set(ukey(ks,r), JSON.stringify(r))); o[k] = m; }); return o; }
+function diffSnap(a, b){
+  const out = [];
+  UT.forEach(([k,t,ks])=>{
+    const add = [], del = [], chg = [];
+    b[k].forEach((js,id)=>{ const old = a[k].get(id);
+      if (old===undefined) add.push(JSON.parse(js));
+      else if (old!==js){ const o = JSON.parse(old), n = JSON.parse(js), patch = {};
+        Object.keys(o).forEach(f=>{ if (JSON.stringify(o[f])!==JSON.stringify(n[f])) patch[f] = o[f]; });
+        Object.keys(n).forEach(f=>{ if (!(f in o)) patch[f] = null; });
+        chg.push([o, patch]); } });
+    a[k].forEach((js,id)=>{ if (!b[k].has(id)) del.push(JSON.parse(js)); });
+    if (add.length || del.length || chg.length) out.push({ k, t, ks, add, del, chg });
+  });
+  return out;
+}
+function updateUndo(){
+  const b = $('undo'); if (!b) return;
+  b.classList.toggle('hide', !canEdit);
+  const u = undoStack[undoStack.length-1];
+  b.disabled = !u; b.title = u ? 'Undo: '+u.what : 'Nothing to undo';
+}
+function undoLast(){
+  const u = undoStack.pop(); if (!u){ toast('Nothing to undo.'); return; }
+  const find = (g,row) => S[g.k].find(x=>ukey(g.ks,x)===ukey(g.ks,row));
+  undoing = true;
+  const ok = commit('Undone: '+u.what, u.ctx, ()=>{
+    u.d.forEach(g=>{
+      g.del.forEach(r=>{ if (!find(g,r)) S[g.k].push(r); });
+      if (g.t==='investors') g.add.forEach(r=>{ const x = find(g,r); if (x) x.removed = true; });   /* investors are never deleted, only hidden */
+      else if (g.add.length){ const gone = new Set(g.add.map(r=>ukey(g.ks,r))); S[g.k] = S[g.k].filter(x=>!gone.has(ukey(g.ks,x))); }
+      g.chg.forEach(([o,patch])=>{ const x = find(g,o); if (x) Object.assign(x, patch); });
+    });
+  }, ()=>{
+    const ops = [];
+    u.d.forEach(g=>{ if (g.del.length) ops.push(sb.from(g.t).insert(g.del)); });
+    u.d.forEach(g=>g.chg.forEach(([o,patch])=>ops.push(uwhere(sb.from(g.t).update(patch), g.ks, o))));
+    u.d.slice().reverse().forEach(g=>g.add.forEach(r=>ops.push(g.t==='investors' ? sb.from('investors').update({ removed:true }).eq('id', r.id) : uwhere(sb.from(g.t).delete(), g.ks, r))));
+    return ops;
+  });
+  undoing = false;
+  if (!ok) undoStack.push(u); else toast('Undone: '+u.what);
+  updateUndo();
+}
+/* sorting: click a column header to sort, again to reverse, a third time to go back */
+const SORT = {};
+function sortSig(tb){ const r = route(); return r.v+'/'+(r.tab||'')+'#'+[...tb.tHead.rows[0].cells].map(c=>c.dataset.lbl||c.textContent.trim()).join('|'); }
+function cellVal(td){
+  if (!td) return { s:'', n:null };
+  let s = td.dataset.sv;
+  if (s==null){ const sel = td.querySelector('select'), inp = td.querySelector('input:not([type=checkbox])');
+    s = sel ? (sel.value==='' ? '' : sel.options[sel.selectedIndex].text) : inp ? inp.value : td.textContent; }
+  s = String(s).trim(); let n = null;
+  const dm = s.match(/^(?:[A-Za-z]{3} )?(\d{1,2}) ([A-Z][a-z]{2})(?: (\d{4}))?\b/);
+  if (dm && MO.includes(dm[2])) n = Date.UTC(+(dm[3]||2000), MO.indexOf(dm[2]), +dm[1]);
+  else { const nm = s.match(/^-?\d[\d,]*(\.\d+)?/); if (nm) n = parseFloat(nm[0].replace(/,/g,'')); }
+  return { s:s.toLowerCase(), n };
+}
+function bindSort(){
+  document.querySelectorAll('#view table.tb').forEach(tb=>{
+    if (!tb.tHead || !tb.tBodies[0]) return;
+    const ths = [...tb.tHead.rows[0].cells];
+    ths.forEach(th=>{ if (th.dataset.lbl==null) th.dataset.lbl = th.textContent.trim(); });
+    const sig = sortSig(tb), st = SORT[sig];
+    ths.forEach((th,i)=>{ const l = th.dataset.lbl; if (!l) return;
+      const on = st && st.c===i;
+      th.setAttribute('aria-sort', on ? (st.d>0?'ascending':'descending') : 'none');
+      th.innerHTML = '<button type="button" class="sorth'+(on?' on':'')+'" data-sortc="'+i+'" title="Sort by '+esc(l.toLowerCase())+'">'+esc(l)+'<span class="sarr" aria-hidden="true">'+(on ? (st.d>0?'\u25B2':'\u25BC') : '\u2195')+'</span></button>'; });
+    if (!st) return;
+    const body = tb.tBodies[0], rows = [...body.rows].filter(r=>!r.classList.contains('emptyrow') && r.cells.length>1);
+    const vals = new Map(rows.map(r=>[r, cellVal(r.cells[st.c])]));
+    rows.sort((x,y)=>{ const a = vals.get(x), b = vals.get(y);
+      if (!a.s || !b.s) return a.s ? -1 : b.s ? 1 : 0;   /* blanks always last */
+      const c = a.n!=null && b.n!=null ? (a.n-b.n || a.s.localeCompare(b.s)) : a.n!=null ? -1 : b.n!=null ? 1 : a.s.localeCompare(b.s);
+      return c*st.d; });
+    rows.forEach(r=>body.appendChild(r));
+  });
+}
+document.addEventListener('click', e=>{
+  const b = e.target.closest && e.target.closest('.sorth'); if (!b || b.closest('#modalhost')) return;
+  const tb = b.closest('table'), sig = sortSig(tb), c = +b.dataset.sortc, st = SORT[sig];
+  if (!st || st.c!==c) SORT[sig] = { c, d:1 }; else if (st.d>0) st.d = -1; else delete SORT[sig];
+  render(true);
+});
+document.addEventListener('keydown', e=>{
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase()==='z' && entered && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName||'')) && !$('modalhost').innerHTML){ e.preventDefault(); undoLast(); }
+});
 function updateChip(){
   const c = $('chip'); c.className = 'chip-save';
   if (!canEdit){ c.textContent = 'View only'; return; }
@@ -704,6 +805,7 @@ function render(keep){
   $('view').innerHTML = r.v==='rs' ? renderRoadshow(r) : r.v==='investors' ? renderBase() : r.v==='lps' ? renderLps() : r.v==='team' ? renderTeam() : r.v==='activity' ? renderActivity() : renderHome();
   if (r.v==='rs' && r.tab==='agenda' && agMode==='grid') bindGrid();
   if (r.v==='rs' && r.tab==='overview') bindChart();
+  bindSort(); updateUndo();
   if (keep){ const a = document.querySelector('.tscroll'), b = document.querySelector('.wkscroll'); if (a) a.scrollTop = st; if (b) b.scrollLeft = sl; }
 }
 
@@ -1361,6 +1463,7 @@ const ACT = {
   ovl: (el, e) => { if (e.target === el) closeModal(); },
   closemodal: closeModal,
   settings: openSettings,
+  undo: undoLast,
   togglepast: () => { F.showPast = !F.showPast; render(); },
   agmode: el => { agMode = el.dataset.m; render(); },
   print: () => { agMode = 'list'; render(); setTimeout(()=>window.print(), 60); },
