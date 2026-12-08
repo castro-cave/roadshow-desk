@@ -669,8 +669,9 @@ function renderHome(){
   const all = S.roadshows.filter(r=>!r.archived);
   const t = today();
   const isPast = r => r.start_date && (r.end_date||r.start_date) < t;
-  const up = all.filter(r=>!isPast(r)).sort((a,b)=>(a.start_date||'9999').localeCompare(b.start_date||'9999'));
-  const past = all.filter(isPast).sort((a,b)=>b.start_date.localeCompare(a.start_date));
+  const az = (a,b)=>(a.mandate||a.title).localeCompare(b.mandate||b.title, undefined, {sensitivity:'base'}) || (a.start_date||'9999').localeCompare(b.start_date||'9999');
+  const up = all.filter(r=>!isPast(r)).sort(az);
+  const past = all.filter(isPast).sort(az);
   const tgt = up.reduce((a,r)=>a+(+r.meeting_target||0),0);
   const c = counts(up.reduce((a,r)=>a.concat(mtgsOf(r.id)),[]));
   let h = '<div class="crumb">Roadshows</div>';
