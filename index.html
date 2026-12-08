@@ -84,6 +84,10 @@ nav button.on{color:var(--green);border-bottom-color:var(--gold);font-weight:700
 .dchip .x{color:var(--soft);font-size:11px}
 .rqrs{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;max-height:190px;overflow:auto;padding:8px 10px;background:var(--fill);border-radius:8px;font-size:13px}
 .rqrs label{display:flex;gap:7px;align-items:center;font-weight:400;margin:0;text-transform:none;letter-spacing:0;color:var(--ink)}
+.tsw{display:flex;gap:10px;align-items:center;margin:10px 0 6px;flex-wrap:wrap}
+.tcard>.tsw,.tcard>.tscroll>.tsw{margin:10px 12px 6px}
+.tsearch{border:0;border-radius:8px;padding:8px 11px;background:var(--fill);font-size:13px;width:260px;max-width:100%}
+.tsw .cnt{font-size:12px;color:var(--soft)}
 .hbtn:disabled{opacity:.4;cursor:default;border-color:var(--line);color:var(--mut)}
 .sorth{border:0;background:none;padding:0;margin:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .sorth .sarr{font-size:10px;opacity:.55;letter-spacing:0}
@@ -674,6 +678,28 @@ function bindSort(){
     rows.forEach(r=>body.appendChild(r));
   });
 }
+/* search: any long list gets its own search box */
+const TQ = {};
+function itemText(el){ return (el.textContent+' '+[...el.querySelectorAll('input:not([type=checkbox]),select')].map(i=>i.tagName==='SELECT' ? (i.options[i.selectedIndex]||{}).text||'' : i.value).join(' ')).toLowerCase(); }
+function attachSearch(before, items, sig, label, keep){
+  const w = document.createElement('div'); w.className = 'tsw';
+  w.innerHTML = '<input type="text" class="tsearch" placeholder="'+esc(label)+'" aria-label="'+esc(label)+'" autocomplete="off"><span class="cnt"></span>';
+  before.parentNode.insertBefore(w, before);
+  const inp = w.firstChild, cnt = w.lastChild;
+  const run = ()=>{ const q = (TQ[sig]||'').trim().toLowerCase(); let n = 0;
+    items().forEach(el=>{ const ok = !q || itemText(el).includes(q) || (keep && keep(el)); el.style.display = ok ? '' : 'none'; if (ok) n++; });
+    cnt.textContent = q ? n+' of '+items().length : ''; };
+  inp.value = TQ[sig]||''; inp.addEventListener('input', ()=>{ TQ[sig] = inp.value; run(); }); run();
+}
+const LONG = 8;
+function bindSearch(){
+  const v = $('view'), r = route(); if (v.querySelector('.fbarrow input[type=search]')) return;
+  v.querySelectorAll('table.tb').forEach(tb=>{ const body = tb.tBodies[0]; if (!tb.tHead || !body) return;
+    const rows = ()=>[...body.rows].filter(x=>!x.classList.contains('emptyrow'));
+    if (rows().length > LONG) attachSearch(tb.closest('.tscroll') || tb, rows, 't:'+sortSig(tb), 'Search this list'); });
+  if (r.v==='activity') v.querySelectorAll('ul.actl').forEach((ul,i)=>{ if (ul.children.length > LONG) attachSearch(ul, ()=>[...ul.children], 'a:'+i, 'Search activity'); });
+  v.querySelectorAll('.dchips').forEach(c=>{ const chips = ()=>[...c.querySelectorAll('.dchip')].filter(x=>!x.querySelector('#newdp')); if (chips().length > LONG) attachSearch(c, chips, 'dchips', 'Search names'); });
+}
 document.addEventListener('click', e=>{
   const b = e.target.closest && e.target.closest('.sorth'); if (!b || b.closest('#modalhost')) return;
   const tb = b.closest('table'), sig = sortSig(tb), c = +b.dataset.sortc, st = SORT[sig];
@@ -819,7 +845,7 @@ function render(keep){
   $('view').innerHTML = r.v==='rs' ? renderRoadshow(r) : r.v==='investors' ? renderBase() : r.v==='lps' ? renderLps() : r.v==='requests' ? renderRequests() : r.v==='team' ? renderTeam() : r.v==='activity' ? renderActivity() : renderHome();
   if (r.v==='rs' && r.tab==='agenda' && agMode==='grid') bindGrid();
   if (r.v==='rs' && r.tab==='overview') bindChart();
-  bindSort(); updateUndo();
+  bindSort(); bindSearch(); updateUndo();
   if (keep){ const a = document.querySelector('.tscroll'), b = document.querySelector('.wkscroll'); if (a) a.scrollTop = st; if (b) b.scrollLeft = sl; }
 }
 
@@ -1284,6 +1310,8 @@ function openRequest(to){
     + '<div class="full"><span class="lab">For which roadshows</span><div class="rqrs">'+(open.length ? open.map(r=>'<label><input type="checkbox" class="rq_rs" value="'+esc(r.id)+'">'+esc(r.mandate||r.title)+'</label>').join('') : 'No open roadshows.')+'</div></div>'
     + '<div class="full"><label for="rq_note">Note</label><input type="text" id="rq_note" placeholder="Optional"></div>'
     + '</div><div class="mferr bad" id="rq_err"></div></div><div class="mfoot"><button type="button" class="btn gho" data-act="closemodal">Cancel</button><button type="button" class="btn pri" data-act="rqsave">Add request</button></div></div>');
+  const box = document.querySelector('#modalhost .rqrs'); delete TQ.rqrs;
+  if (box && open.length > LONG) attachSearch(box, ()=>[...box.querySelectorAll('label')], 'rqrs', 'Search roadshows', el=>el.querySelector('input').checked);
 }
 function saveRequest(){
   const to = $('rq_to').value, from = $('rq_from').value, nm = $('rq_inv').value.trim().toLowerCase(), note = $('rq_note').value.trim(), e = $('rq_err');
