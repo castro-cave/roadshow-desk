@@ -137,6 +137,12 @@ footer{max-width:1400px;margin:0 auto;padding:0 20px 36px;color:var(--soft);font
 .rscard .t1{display:flex;gap:10px;align-items:flex-start}
 .rscard .mand{display:block;font-size:19px;font-weight:700;color:var(--green);line-height:1.2;overflow-wrap:anywhere}
 .rscard .rst{display:block;font-size:13px;font-weight:700;color:var(--gold-d);margin-top:3px}
+.bigk{display:flex;align-items:flex-end;gap:12px}
+.bigk .bn{font-size:46px;font-weight:700;line-height:.95;color:var(--green);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.bigk .bn small{font-size:24px;font-weight:700;color:var(--soft);letter-spacing:0}
+.bigk .bl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);padding-bottom:3px}
+.bigk .bl b{display:block;font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--gold-d);margin-top:2px}
+.rscard.past .bigk .bn{color:var(--mut)}
 .rscard .cd{margin-left:auto;font-size:11px;font-weight:700;color:#fff;background:var(--green);border-radius:999px;padding:3px 10px;white-space:nowrap}
 .rscard.past .cd{background:var(--soft)}
 .rscard .meta{font-size:12.5px;color:var(--mut)}
@@ -167,6 +173,14 @@ footer{max-width:1400px;margin:0 auto;padding:0 20px 36px;color:var(--soft);font
 .cl .cr{font-size:11.5px;color:var(--soft);text-align:right;flex:none;max-width:130px}
 .cl .due{font-weight:700;color:var(--gold-d)}
 .cl .due.late{color:var(--bad)}
+.cl .due.far{color:var(--mut);font-weight:400}
+.remind{list-style:none;margin:0;padding:0}
+.remind li{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--row);font-size:13px;flex-wrap:wrap}
+.remind li:last-child{border-bottom:0}
+.remind input{width:17px;height:17px;accent-color:var(--green);flex:none}
+.remind .rw{flex:1;min-width:200px}
+.remind .due{font-weight:700;color:var(--gold-d);font-size:12px;white-space:nowrap}
+.remind .due.late{color:var(--bad)}
 .pace.ok{background:#e4f3ea;color:#0c5a3a}
 .pace.late{background:#fbeceb;color:var(--bad)}
 
@@ -370,10 +384,18 @@ const OS = {
 };
 const OS_ORDER = ['not_started','contacted','follow_up','interested','declined'];
 const CL = [
-  {k:'partner', l:'Partner Services contacted', d:'Logistics, cars, hotels and venues are with Partner Services.'},
-  {k:'attendees', l:'Attendees clear for each meeting', d:'Who joins from the investor side and from the GP side is known for every meeting.'},
-  {k:'apac', l:'Coordinated with the APAC team', d:'When the roadshow includes APAC investors or an APAC leg.', na:true},
-  {k:'booklet', l:'Roadshow booklet generated', d:'Ready one week before the roadshow starts.', due:true}
+  {k:'dates', l:'Dates, cities and meeting target agreed with the GP', off:-42},
+  {k:'targets', l:'Investor target list set', off:-28},
+  {k:'partner', l:'Partner Services contacted', off:-28},
+  {k:'materials', l:'Updated deck and materials requested from the GP', off:-21},
+  {k:'outreach', l:'Outreach sent by every RM to their target investors', off:-21},
+  {k:'chet', l:'Speak with team Chet', off:-14},
+  {k:'apac', l:'Coordinated with the APAC team', off:-14, na:true},
+  {k:'booklet', l:'Roadshow booklet generated', off:-7},
+  {k:'attendees', l:'Attendees clear for each meeting', off:-3},
+  {k:'final', l:'Final agenda and logistics sent to the GP', off:-2},
+  {k:'thanks', l:'Thank-you notes and follow-ups sent', after:3},
+  {k:'reports', l:'IR meeting reports filed in GS Central', after:7}
 ];
 const TYPES = ['Family Office','Investment Firm','Sovereign Wealth Fund','Financial Institution','Corporate Entity','Government-Owned Entity','Pension Fund','Insurance Company','Endowment or Foundation'];
 const DAY0 = 8*60, DAY1 = 20*60, RH = 28;
@@ -381,12 +403,12 @@ const WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], WDL = ['Sunday','Monday'
 const MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 /* ================= state ================= */
-let S = { roadshows:[], days:[], investors:[], ri:[], meetings:[], rms:[], members:[], log:[] };
+let S = { roadshows:[], days:[], investors:[], ri:[], meetings:[], rms:[], members:[], log:[], lp:[] };
 let sb = null, me = null, canEdit = false, entered = false, entering = false, needsPassword = false;
 let pending = 0, lastSaved = null, saveError = false, stale = false, loadedAt = 0;
 let queue = Promise.resolve(), rtChannel = null, rtTimer = null;
 let agMode = window.innerWidth < 700 ? 'list' : 'grid';
-const F = { q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:'', showPast:false, actRs:'' };
+const F = { lq:'', lsig:'', lcountry:'', lsort:'last90', q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:'', showPast:false, actRs:'' };
 let mm = null, rsEdit = null;
 
 const $ = id => document.getElementById(id);
@@ -437,22 +459,42 @@ function phase(r){
   if (t >= r.start_date) return {k:'live', l:'Underway'};
   return {k:'up', l:'Starts in '+plural(diffDays(r.start_date, t),'day')};
 }
-function clState(r){
-  const c = r.checklist || {}, items = CL.filter(i=>!(i.na && c[i.k] && c[i.k].na));
-  return { done: items.filter(i=>c[i.k] && c[i.k].done).length, total: items.length };
+/* each reminder has a due date counted from the first day (before) or the last day (after) of the roadshow */
+function clItems(r){
+  const c = r.checklist || {}, t = today();
+  return CL.map(i=>{ const v = c[i.k] || {}, na = !!(i.na && v.na);
+    const due = i.after ? ((r.end_date||r.start_date) ? addDays(r.end_date||r.start_date, i.after) : '') : (r.start_date ? addDays(r.start_date, i.off) : '');
+    const st = na ? 'na' : v.done ? 'done' : !due ? 'nodate' : t > due ? 'late' : diffDays(due, t) <= 7 ? 'soon' : 'later';
+    return { i, v, na, due, st, when: i.after ? plural(i.after,'day')+' after' : (-i.off % 7 === 0 ? plural(-i.off/7,'week') : plural(-i.off,'day'))+' before' };
+  }).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
+}
+function clState(r){ const it = clItems(r).filter(x=>x.st!=='na'); return { done: it.filter(x=>x.st==='done').length, total: it.length, late: it.filter(x=>x.st==='late').length, soon: it.filter(x=>x.st==='soon').length }; }
+function clDue(x){
+  const t = today();
+  if (x.st==='nodate') return '<span class="due">'+x.when+' the roadshow</span>';
+  if (x.st==='done' || x.st==='na') return '<span class="due" style="color:var(--soft)">'+fmtShort(x.due)+'</span>';
+  if (x.st==='late') return '<span class="due late">Overdue since '+fmtShort(x.due)+'</span>';
+  return '<span class="due'+(x.st==='soon'?'':' far')+'">Due '+fmtShort(x.due)+(diffDays(x.due, t)===0 ? ', today' : ', in '+plural(diffDays(x.due, t),'day'))+'</span>';
 }
 function clHtml(r){
-  const c = r.checklist || {}, t = today(), due = r.start_date ? addDays(r.start_date, -7) : '';
-  const act = liveOf(r.id).filter(m=>m.status!=='target'), withAtt = act.filter(m=>(m.attendees||'').trim()).length, st = clState(r);
-  return '<div class="card pcard" style="margin-bottom:14px"><div style="display:flex;gap:12px;align-items:center;margin-bottom:4px"><h4 style="margin:0">Checklist</h4><span class="pace '+(st.done===st.total?'ok':'')+'">'+st.done+' of '+st.total+' done</span></div><ul class="cl">'
-    + CL.map(i=>{ const v = c[i.k] || {}, na = i.na && v.na, id = 'cl_'+r.id+'_'+i.k;
-      let extra = i.d;
-      if (i.k==='attendees' && act.length) extra = withAtt+' of '+plural(act.length,'tentative or confirmed meeting')+' '+(withAtt===1?'has':'have')+' attendees filled in.';
-      if (i.due) extra += due ? ' <span class="due'+(!v.done && t>due?' late':'')+'">'+(v.done ? 'Was due ' : t>due ? 'Overdue since ' : 'Due ')+fmtDate(due)+(!v.done && t<=due ? ', in '+plural(diffDays(due, t),'day') : '')+'.</span>' : ' <span class="due">Due date appears once the roadshow has dates.</span>';
-      return '<li class="'+(na?'na':v.done?'done':'')+'"><input type="checkbox" id="'+esc(id)+'" data-chg="cl" data-rs="'+esc(r.id)+'" data-k="'+i.k+'"'+(v.done&&!na?' checked':'')+(na?' disabled':'')+'>'
-        + '<div class="cm"><label for="'+esc(id)+'">'+i.l+'</label><span class="sub2">'+extra+'</span></div>'
-        + '<div class="cr">'+(i.na ? '<select class="rsel" data-chg="clna" data-rs="'+esc(r.id)+'" data-k="'+i.k+'" aria-label="Applies to this roadshow">'+opt('', 'Applies', na?'1':'')+opt('1', 'Not applicable', na?'1':'')+'</select><br>' : '')
-        + (v.done && !na ? esc(v.by||'')+(v.at?'<br>'+fmtStamp(v.at):'') : '')+'</div></li>'; }).join('')+'</ul></div>';
+  const items = clItems(r), st = clState(r);
+  const act = liveOf(r.id).filter(m=>m.status!=='target'), withAtt = act.filter(m=>(m.attendees||'').trim()).length, ri = riOf(r.id);
+  const hint = { targets: ri.length ? plural(ri.length,'investor')+' on the target list.' : 'No target investors yet.',
+    outreach: ri.length ? ri.filter(x=>(x.outreach||'not_started')!=='not_started').length+' of '+ri.length+' approached so far.' : '',
+    attendees: act.length ? withAtt+' of '+plural(act.length,'tentative or confirmed meeting')+' '+(withAtt===1?'has':'have')+' attendees filled in.' : '' };
+  return '<div class="card pcard" style="margin-bottom:14px"><div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap"><h4 style="margin:0">Reminders and checklist</h4><span class="pace '+(st.done===st.total?'ok':'')+'">'+st.done+' of '+st.total+' done</span>'+(st.late?'<span class="pace late">'+st.late+' overdue</span>':'')+'</div><ul class="cl">'
+    + items.map(x=>{ const i = x.i, id = 'cl_'+r.id+'_'+i.k;
+      return '<li class="'+(x.na?'na':x.st==='done'?'done':'')+'"><input type="checkbox" id="'+esc(id)+'" data-chg="cl" data-rs="'+esc(r.id)+'" data-k="'+i.k+'"'+(x.st==='done'?' checked':'')+(x.na?' disabled':'')+'>'
+        + '<div class="cm"><label for="'+esc(id)+'">'+i.l+'</label><span class="sub2">'+clDue(x)+(x.st!=='nodate'?' · '+x.when:'')+(hint[i.k]?' · '+hint[i.k]:'')+'</span></div>'
+        + '<div class="cr">'+(i.na ? '<select class="rsel" data-chg="clna" data-rs="'+esc(r.id)+'" data-k="'+i.k+'" aria-label="Applies to this roadshow">'+opt('', 'Applies', x.na?'1':'')+opt('1', 'Not applicable', x.na?'1':'')+'</select><br>' : '')
+        + (x.st==='done' ? esc(x.v.by||'')+(x.v.at?'<br>'+fmtStamp(x.v.at):'') : '')+'</div></li>'; }).join('')+'</ul></div>';
+}
+/* reminders that need attention now, across roadshows that are open or ended in the last two weeks */
+function dueNow(){
+  const t = today(), out = [];
+  S.roadshows.filter(r=>!r.archived && r.start_date && addDays(r.end_date||r.start_date, 14) >= t).forEach(r=>{
+    clItems(r).filter(x=>x.st==='late' || x.st==='soon').forEach(x=>out.push({ r, x })); });
+  return out.sort((a,b)=>a.x.due.localeCompare(b.x.due));
 }
 /* best meeting state of an investor inside one roadshow */
 function mtgState(rid, iid){
@@ -491,7 +533,8 @@ async function loadAll(){
   ]);
   const mb = await sb.from('members').select('id,name,team,can_edit').order('created_at'); if (mb.error) throw mb.error;
   const lg = await sb.from('activity_log').select('at,user_name,roadshow_id,investor_id,action').order('at', { ascending:false }).limit(500); if (lg.error) throw lg.error;
-  S = { roadshows, days, investors, ri, meetings, rms, members: mb.data||[], log: lg.data||[] };
+  const lp = await page('lp_activity','gsc_name');
+  S = { roadshows, days, investors, ri, meetings, rms, members: mb.data||[], log: lg.data||[], lp };
   await signBanners();
   loadedAt = Date.now(); stale = false;
 }
@@ -646,19 +689,19 @@ function search(q, list){
 function route(){
   const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (p[0]==='r' && p[1]) return { v:'rs', id:decodeURIComponent(p[1]), tab:p[2]||'overview' };
-  if (['investors','team','activity'].includes(p[0])) return { v:p[0] };
+  if (['investors','team','activity','lps'].includes(p[0])) return { v:p[0] };
   return { v:'home' };
 }
 function go(h){ if (location.hash === '#/'+h) render(); else location.hash = '#/'+h; }
 window.addEventListener('hashchange', ()=>{ if (entered){ closeModal(); render(); window.scrollTo({top:0}); } });
-const NAVS = [['','Roadshows'],['investors','Investor base'],['team','Team'],['activity','Activity']];
+const NAVS = [['','Roadshows'],['lps','LP view'],['investors','Investor base'],['team','Team'],['activity','Activity']];
 function render(keep){
   const r = route();
   const sc = keep && document.querySelector('.tscroll'), wk = keep && document.querySelector('.wkscroll');
   const st = sc ? sc.scrollTop : 0, sl = wk ? wk.scrollLeft : 0;
   const cur = r.v==='home' || r.v==='rs' ? '' : r.v;
   $('nav').innerHTML = NAVS.map(n=>'<button type="button" data-act="go" data-h="'+n[0]+'" class="'+(cur===n[0]?'on':'')+'">'+n[1]+'</button>').join('');
-  $('view').innerHTML = r.v==='rs' ? renderRoadshow(r) : r.v==='investors' ? renderBase() : r.v==='team' ? renderTeam() : r.v==='activity' ? renderActivity() : renderHome();
+  $('view').innerHTML = r.v==='rs' ? renderRoadshow(r) : r.v==='investors' ? renderBase() : r.v==='lps' ? renderLps() : r.v==='team' ? renderTeam() : r.v==='activity' ? renderActivity() : renderHome();
   if (r.v==='rs' && r.tab==='agenda' && agMode==='grid') bindGrid();
   if (r.v==='rs' && r.tab==='overview') bindChart();
   if (keep){ const a = document.querySelector('.tscroll'), b = document.querySelector('.wkscroll'); if (a) a.scrollTop = st; if (b) b.scrollLeft = sl; }
@@ -679,6 +722,10 @@ function renderHome(){
     + '<span class="acts"><button type="button" class="btn pri" data-act="rsnew">Add roadshow</button></span></div>'
     + '<div class="kpis" style="margin-top:14px">'+tile(up.length,'Open roadshows')+tile(booked(c),'Meetings confirmed','of '+tgt+' targeted')+tile(c.tentative,'Tentative')+tile(c.target,'Target slots')+tile(past.length,'Completed')+'</div></div>';
   if (!all.length) return h + '<div class="card empty"><b>No roadshows yet.</b>Add the first one with its mandate, dates, geographies and meeting target.<br><button type="button" class="btn pri" data-act="rsnew">Add roadshow</button></div>';
+  const dn = dueNow();
+  if (dn.length) h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><h4 style="margin:0">Reminders due now</h4><span class="pace late'+(dn.some(o=>o.x.st==='late')?'':' hide')+'">'+dn.filter(o=>o.x.st==='late').length+' overdue</span><span class="pace">'+dn.filter(o=>o.x.st==='soon').length+' due within a week</span></div><ul class="remind">'
+    + dn.slice(0, 12).map(o=>'<li><input type="checkbox" data-chg="cl" data-rs="'+esc(o.r.id)+'" data-k="'+o.x.i.k+'" aria-label="Mark done: '+esc(o.x.i.l)+'"><span class="rw"><button type="button" class="lnk" style="padding:0;font-size:13px" data-act="go" data-h="r/'+esc(o.r.id)+'">'+esc(o.r.mandate||o.r.title)+'</button> · '+o.x.i.l+'</span>'+clDue(o.x)+'</li>').join('')
+    + '</ul>'+(dn.length>12?'<div class="hint">And '+(dn.length-12)+' more inside the roadshows.</div>':'')+'</div>';
   h += '<div class="secttl">Open, '+up.length+'</div>';
   h += up.length ? '<div class="rsgrid">'+up.map(rsCard).join('')+'</div>' : '<div class="mutcell">No open roadshows.</div>';
   if (past.length){
@@ -693,9 +740,10 @@ function rsCard(r){
     + '<span class="ban"'+banStyle(r)+'></span>'
     + '<div class="t1"><div style="min-width:0"><span class="mand">'+esc(r.mandate||r.title)+'</span>'+(r.mandate?'<span class="rst">'+esc(r.title)+'</span>':'')+'</div><span class="cd">'+ph.l+'</span></div>'
     + '<div class="meta"><b>'+fmtRange(r.start_date, r.end_date)+'</b>'+(r.geographies?' · '+esc(r.geographies):'')+'</div>'
+    + '<div class="bigk"><span class="bn">'+booked(c)+'<small> / '+tg+'</small></span><span class="bl">meetings confirmed'+(tg ? '<b>'+Math.round(booked(c)/tg*100)+'% of target</b>' : '<b>No target set</b>')+'</span></div>'
     + sbar(c, tg)
-    + '<div class="cap"><span>'+booked(c)+' of '+tg+' confirmed'+(c.tentative?', '+c.tentative+' tentative':'')+'</span><span>'+riOf(r.id).length+' target investors</span></div>'
-    + '<div style="display:flex;gap:6px;flex-wrap:wrap">'+(p && ph.k==='up' ? paceChip(p) : '')+(ph.k!=='past' ? '<span class="pace '+(cl.done===cl.total?'ok':'')+'">Checklist '+cl.done+' of '+cl.total+'</span>' : '')+'</div>'
+    + '<div class="cap"><span>'+(c.tentative?c.tentative+' tentative':'No tentative')+(c.target?', '+plural(c.target,'open target slot'):'')+'</span><span>'+riOf(r.id).length+' target investors</span></div>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap">'+(p && ph.k==='up' ? paceChip(p) : '')+(ph.k!=='past' ? '<span class="pace '+(cl.done===cl.total?'ok':'')+'">Checklist '+cl.done+' of '+cl.total+'</span>'+(cl.late?'<span class="pace late">'+cl.late+' overdue</span>':'') : '')+'</div>'
     + '</button>';
 }
 function paceChip(p){
@@ -898,7 +946,7 @@ function riFilters(r, withRm){
 }
 function riRow(r, o, showRm){
   const x = o.x, k = o.ri.outreach||'not_started', m = o.ms;
-  return '<tr><td class="org"><button type="button" class="lnk" style="padding:0;font-size:13px;text-align:left" data-act="invedit" data-id="'+esc(x.id)+'">'+esc(x.name)+'</button><span class="sub2">'+esc([x.type, x.country].filter(Boolean).join(' · '))+'</span></td>'
+  return '<tr><td class="org"><button type="button" class="lnk" style="padding:0;font-size:13px;text-align:left" data-act="invedit" data-id="'+esc(x.id)+'">'+esc(x.name)+'</button><span class="sub2">'+esc([x.type, x.country].filter(Boolean).join(' · '))+'</span>'+lpTag(x.id)+'</td>'
     + (showRm ? '<td><select class="rsel" data-chg="rirm" data-rs="'+esc(r.id)+'" data-id="'+esc(x.id)+'" aria-label="RM">'+rmOpts(effRm(r.id, x), 'Unassigned')+'</select></td>' : '')
     + '<td>'+selPill(OS, OS_ORDER, k, 'data-chg="rios" data-rs="'+esc(r.id)+'" data-id="'+esc(x.id)+'" aria-label="Outreach status"', 'not_started')+'</td>'
     + '<td>'+(m.k ? msPill(m.k)+(m.k!=='declined' ? '<span class="sub2">'+fmtDay(m.m.day)+', '+m.m.start_time+'</span>' : '') : '<button type="button" class="btn sm gho" data-act="addmtg" data-rs="'+esc(r.id)+'" data-id="'+esc(x.id)+'">Place in agenda</button>')+'</td>'
@@ -906,8 +954,11 @@ function riRow(r, o, showRm){
     + '<td><input class="inl" type="text" value="'+esc(o.ri.note||'')+'" placeholder="Note" data-chg="ritxt" data-f="note" data-rs="'+esc(r.id)+'" data-id="'+esc(x.id)+'" aria-label="Note"></td>'
     + '<td><button type="button" class="lnk" style="color:var(--soft)" data-act="ridel" data-rs="'+esc(r.id)+'" data-id="'+esc(x.id)+'" title="Take off this roadshow">Remove</button></td></tr>';
 }
+function lpTag(iid){ const o = LPX[iid]; if (!o || o.sig==='normal') return ''; return '<span class="sub2" style="margin-top:3px">'+pill(SIG[o.sig])+' <span style="color:var(--mut)">'+o.p.last90+' in 90 days, '+o.p.total+' this year</span></span>'; }
+let LPX = {};
 const RI_HEAD = showRm => '<thead><tr><th>Investor</th>'+(showRm?'<th>RM</th>':'')+'<th>Outreach</th><th>Meeting</th><th>Next step</th><th>Note</th><th></th></tr></thead>';
 function tabInvestors(r){
+  LPX = {}; lpRows().forEach(o=>{ if (o.p.investor_id) LPX[o.p.investor_id] = o; });
   const total = riOf(r.id).length, rows = riRows(r);
   let h = '<div class="card ahead"><div class="row1"><h2 style="font-size:16px">Target investors</h2><span class="win">The names to approach for this roadshow, by geography and status.</span><span class="acts"><button type="button" class="btn pri" data-act="riadd" data-rs="'+esc(r.id)+'">Add investors</button></span></div></div>';
   if (!total) return h + '<div class="card empty"><b>No target investors yet.</b>Pick names from the investor base or add new ones.<br><button type="button" class="btn pri" data-act="riadd" data-rs="'+esc(r.id)+'">Add investors</button></div>';
@@ -919,6 +970,7 @@ function tabInvestors(r){
 
 /* ---------- RM outreach ---------- */
 function tabOutreach(r){
+  LPX = {}; lpRows().forEach(o=>{ if (o.p.investor_id) LPX[o.p.investor_id] = o; });
   const total = riOf(r.id).length;
   if (!total) return '<div class="card empty"><b>No target investors yet.</b>Each account sits with its coverage lead once it is on the target list.<br><button type="button" class="btn pri" data-act="riadd" data-rs="'+esc(r.id)+'">Add investors</button></div>';
   const allRows = riOf(r.id).map(x=>({ ri:x, x:inv(x.investor_id), ms:mtgState(r.id, x.investor_id) }));
@@ -984,6 +1036,63 @@ function renderBase(){
       + '<td class="num">'+S.ri.filter(y=>y.investor_id===x.id).length+'</td></tr>').join('')
     : '<tr class="emptyrow"><td colspan="6">'+(all.length ? 'No investors match these filters.' : 'The base is empty. Add the first investor.')+'</td></tr>';
   h += '</tbody></table></div></div>'+(rows.length>shown.length ? '<div class="hint">Showing the first 400. Narrow the search to see the rest.</div>' : '');
+  return h;
+}
+
+/* ================= LP view ================= */
+/* Greenstone-wide confirmed meetings per investor, joined with what the open roadshows on this platform are asking of them */
+const SIG = {
+  heavy:{l:'Heavily solicited', c:'#b3261e', t:'#fbeceb', k:'#8f2424', d:'8 or more confirmed meetings in the last 90 days, or 4 or more meetings and open asks ahead. Give them space.'},
+  regular:{l:'Regular taker', c:'#2e8b57', t:'#e4f3ea', k:'#0c5a3a', d:'8 or more confirmed meetings this year, spread over 6 or more months. Keep them in mind for every new roadshow.'},
+  due:{l:'Due an offer', c:'#b6955b', t:'#f4ede2', k:'#77521f', d:'6 or more confirmed meetings this year but at most 1 in the last 90 days. Good to offer a meeting.'},
+  normal:{l:'Occasional', c:'#b9bdb9', t:'#f3f4f1', k:'#5f645f', d:'Takes a meeting from time to time.'}
+};
+function lpRows(){
+  const t = today(), open = S.roadshows.filter(r=>!r.archived && (!r.start_date || (r.end_date||r.start_date) >= t));
+  const openIds = new Set(open.map(r=>r.id));
+  return S.lp.map(p=>{
+    const ms = p.investor_id ? S.meetings.filter(m=>m.investor_id===p.investor_id && openIds.has(m.roadshow_id) && m.status!=='declined') : [];
+    const asks = ms.filter(m=>m.status==='target').length, booked2 = ms.filter(m=>m.status!=='target').length;
+    const lists = p.investor_id ? open.filter(r=>S.ri.some(x=>x.roadshow_id===r.id && x.investor_id===p.investor_id)) : [];
+    const active = (p.months||[]).filter(x=>x>0).length, ahead = (+p.upcoming||0) + asks;
+    const sig = (p.last90 >= 8 || ahead >= 4) ? 'heavy' : (p.total >= 8 && active >= 6) ? 'regular' : (p.total >= 6 && p.last90 <= 1) ? 'due' : 'normal';
+    return { p, asks, booked2, lists, active, ahead, sig, name: p.account_name || p.gsc_name };
+  });
+}
+function lpOf(iid){ const p = S.lp.find(x=>x.investor_id===iid); if (!p) return null; return lpRows().find(o=>o.p===p); }
+function spark(months){
+  const mx = Math.max(1, ...months);
+  return '<span style="display:inline-flex;align-items:flex-end;gap:2px;height:22px" title="Confirmed meetings per month, Jan to Dec 2026: '+months.join(', ')+'">'+months.map(v=>'<i style="display:block;width:6px;border-radius:2px 2px 0 0;height:'+(v ? Math.max(3, Math.round(v/mx*22)) : 2)+'px;background:'+(v?'#17392b':'#e3e4e0')+'"></i>').join('')+'</span>';
+}
+function renderLps(){
+  if (!S.lp.length) return '<div class="crumb">LP view</div><div class="card empty"><b>No meeting history loaded yet.</b>The LP view needs the confirmed meetings extract from GS Central.</div>';
+  const all = lpRows(), countries = [...new Set(all.map(o=>o.p.country).filter(Boolean))].sort(), asOf = S.lp[0].as_of;
+  let rows = all;
+  if (F.lq.trim()){ const q = F.lq.toLowerCase().split(/\s+/).filter(Boolean); rows = rows.filter(o=>q.every(w=>(o.name+' '+o.p.gsc_name+' '+o.p.type+' '+o.p.country).toLowerCase().includes(w))); }
+  if (F.lsig) rows = rows.filter(o=>o.sig===F.lsig);
+  if (F.lcountry) rows = rows.filter(o=>o.p.country===F.lcountry);
+  const key = { last90:o=>o.p.last90, total:o=>o.p.total, ahead:o=>o.ahead, products:o=>o.p.products }[F.lsort] || (o=>o.p.last90);
+  rows = rows.slice().sort((a,b)=>key(b)-key(a) || b.p.total-a.p.total || a.name.localeCompare(b.name));
+  const n = k => all.filter(o=>o.sig===k).length, mx90 = Math.max(1, ...all.map(o=>o.p.last90));
+  let h = '<div class="crumb">LP view</div><div class="card ahead"><div class="row1"><h2>LP view</h2><span class="win">Who is being asked the most across Greenstone roadshows, and who takes meetings regularly.</span></div>'
+    + '<div class="kpis" style="margin-top:14px">'+tile(all.length,'Investors tracked')+tile(n('heavy'),'Heavily solicited')+tile(n('regular'),'Regular takers')+tile(n('due'),'Due an offer')+'</div>'
+    + '<div class="defs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 22px;font-size:12.5px;color:var(--mut);margin-top:14px">'+['heavy','regular','due'].map(k=>'<div>'+pill(SIG[k])+'<div style="margin-top:4px">'+SIG[k].d+'</div></div>').join('')+'</div></div>';
+  h += '<div class="fbarrow"><input type="search" data-f="lq" placeholder="Search investor, type, country" value="'+esc(F.lq)+'" aria-label="Search">'
+    + '<select data-flt="lsig" aria-label="Signal">'+opt('','All signals',F.lsig)+Object.keys(SIG).map(k=>opt(k,SIG[k].l,F.lsig)).join('')+'</select>'
+    + '<select data-flt="lcountry" aria-label="Country">'+opt('','All countries',F.lcountry)+countries.map(k=>opt(k,k,F.lcountry)).join('')+'</select>'
+    + '<select data-flt="lsort" aria-label="Sort">'+opt('last90','Sort: last 90 days',F.lsort)+opt('total','Sort: confirmed in 2026',F.lsort)+opt('ahead','Sort: meetings and asks ahead',F.lsort)+opt('products','Sort: products met',F.lsort)+'</select>'
+    + '<button type="button" class="lnk" data-act="clrf">Clear</button><span class="cnt">'+rows.length+' of '+all.length+' investors</span></div>';
+  h += '<div class="card tcard"><div class="tscroll"><table class="tb"><thead><tr><th>Investor</th><th>Signal</th><th style="width:150px">Last 90 days</th><th class="num">Confirmed 2026</th><th class="num">Products met</th><th>By month</th><th>Last meeting</th><th>Ahead</th><th>On open target lists</th></tr></thead><tbody>';
+  h += rows.length ? rows.map(o=>{ const p = o.p;
+      return '<tr><td class="org">'+(p.investor_id && inv(p.investor_id) ? '<button type="button" class="lnk" style="padding:0;font-size:13px;text-align:left" data-act="invedit" data-id="'+esc(p.investor_id)+'">'+esc(o.name)+'</button>' : esc(o.name))+'<span class="sub2">'+esc([p.type, p.country].filter(Boolean).join(' · '))+'</span></td>'
+        + '<td>'+pill(SIG[o.sig], o.sig==='normal'?'hollow':'')+'</td>'
+        + '<td><span style="display:flex;align-items:center;gap:8px"><b style="min-width:20px;text-align:right;font-variant-numeric:tabular-nums">'+p.last90+'</b><span class="sbar" style="flex:1;height:8px"><i style="flex:'+p.last90+' 1 0;background:'+(o.sig==='heavy'?'#b3261e':'#17392b')+';'+(p.last90?'':'display:none')+'"></i><i style="flex:'+(mx90-p.last90)+' 1 0;background:transparent;min-width:0"></i></span></span></td>'
+        + '<td class="num"><b>'+p.total+'</b></td><td class="num">'+p.products+'</td><td>'+spark(p.months||[])+'</td>'
+        + '<td>'+(p.last_meeting ? fmtDate(p.last_meeting) : '')+'</td>'
+        + '<td>'+(o.ahead ? (+p.upcoming ? plural(+p.upcoming,'meeting') : '')+(+p.upcoming && o.asks ? ', ' : '')+(o.asks ? plural(o.asks,'open ask') : '') : '<span class="mutcell">None</span>')+'</td>'
+        + '<td>'+(o.lists.length ? o.lists.map(r=>'<button type="button" class="lnk" style="padding:0 6px 0 0;font-weight:400" data-act="go" data-h="r/'+esc(r.id)+'/investors">'+esc(r.mandate||r.title)+'</button>').join('') : '<span class="mutcell">None</span>')+'</td></tr>'; }).join('')
+    : '<tr class="emptyrow"><td colspan="9">No investors match these filters.</td></tr>';
+  h += '</tbody></table></div></div><div class="hint">Confirmed meetings across all Greenstone products, from the GS Central extract of '+fmtDate(asOf)+': GCC investors with 3 or more confirmed meetings in 2026. "Ahead" adds meetings already arranged for a later date to the open target slots on this platform\'s open roadshows.</div>';
   return h;
 }
 
@@ -1255,7 +1364,7 @@ const ACT = {
   togglepast: () => { F.showPast = !F.showPast; render(); },
   agmode: el => { agMode = el.dataset.m; render(); },
   print: () => { agMode = 'list'; render(); setTimeout(()=>window.print(), 60); },
-  clrf: () => { Object.assign(F, {q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:''}); render(); },
+  clrf: () => { Object.assign(F, {lq:'', lsig:'', lcountry:'', q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:''}); render(); },
   rsnew: () => openRoadshow(''),
   rsedit: el => openRoadshow(el.dataset.id),
   rssave: saveRoadshow,
