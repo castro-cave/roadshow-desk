@@ -723,7 +723,8 @@ function tabOverview(r){
   let h = '<div class="card pcard" style="margin-bottom:14px"><div class="kpis">'
     + tile(booked(c),'Confirmed','of '+tg+' target') + tile(c.tentative,'Tentative') + tile(c.target,'Target slots') + tile(c.declined,'Declined')
     + tile(ri.length,'Target investors') + tile(ri.length-oc.not_started,'Approached') + '</div>'
-    + '<div style="margin-top:14px;max-width:760px">'+sbar(c, tg)+'</div></div>';
+    + '<div style="margin-top:14px;max-width:760px">'+sbar(c, tg)+'</div>'
+    + (r.gsc_synced_at ? '<div class="hint" style="margin-top:10px">GS Central'+(r.gsc_kpi ? ': '+(+r.gsc_kpi.confirmed||0)+' of '+(+r.gsc_kpi.target||0)+' confirmed, first-time '+(+r.gsc_kpi.first_time_pct||0)+'%, follow-up '+(+r.gsc_kpi.follow_up_pct||0)+'%' : '')+'. Last checked '+fmtStamp(r.gsc_synced_at)+'.</div>' : '')+'</div>';
 
   h += '<div class="two" style="margin-bottom:14px"><div class="card pcard"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><h4 style="margin:0">Confirmed meetings against the target line</h4>'+(p?paceChip(p):'')+'</div>'
     + chartHtml(r) + '</div>' + clHtml(r) + '</div>';
@@ -845,7 +846,7 @@ function agGrid(r, days){
       const x = inv(m.investor_id)||{name:'Removed investor'}, s = MS[m.status], p = pos.get(m.id);
       const top = Math.min(Math.max(0,(toMin(m.start_time)-DAY0)/30*RH), H-RH), hgt = Math.max(+m.duration||60, 30)/30*RH - 3;
       h += '<button type="button" class="blk '+m.status+'" data-act="mtg" data-id="'+m.id+'" style="top:'+(top+1)+'px;height:'+hgt+'px;left:calc('+(p.c*100/p.n)+'% + 3px);width:calc('+(100/p.n)+'% - 6px);--sc:'+s.c+';--st:'+s.t+'" title="'+esc(x.name)+', '+m.start_time+', '+s.l+'">'
-        + '<span class="b1"><span>'+m.start_time+'</span>'+esc(x.name)+'</span><span class="b2">'+esc([s.l, m.city, rmName(m.owner)].filter(Boolean).join(' · '))+'</span></button>';
+        + '<span class="b1"><span>'+m.start_time+'</span>'+esc(x.name)+'</span><span class="b2">'+esc([s.l, m.city, rmName(m.owner), m.mtg_no ? m.mtg_no+' meeting' : ''].filter(Boolean).join(' · '))+'</span></button>';
     });
     h += '</div>';
   });
