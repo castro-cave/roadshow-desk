@@ -127,12 +127,16 @@ footer{max-width:1400px;margin:0 auto;padding:0 20px 36px;color:var(--soft);font
 
 /* master list */
 .rsgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
-.rscard{padding:16px 18px;text-align:left;border:0;display:flex;flex-direction:column;gap:10px;min-width:0;border-top:3px solid var(--gold);transition:box-shadow .12s}
+.rscard{padding:0 0 16px;text-align:left;border:0;display:flex;flex-direction:column;gap:10px;min-width:0;overflow:hidden;transition:box-shadow .12s}
+.rscard>*:not(.ban){margin-left:18px;margin-right:18px}
+.ban{display:block;height:112px;background:linear-gradient(120deg,#17392b 0%,#384d34 62%,#b6955b 100%) center/cover no-repeat;border-bottom:3px solid var(--gold)}
+.rscard.past .ban{filter:grayscale(1);opacity:.75;border-bottom-color:var(--line)}
+.banprev{height:120px;border-radius:8px;background:linear-gradient(120deg,#17392b 0%,#384d34 62%,#b6955b 100%) center/cover no-repeat}
+.rshero{height:132px;border-radius:var(--r) var(--r) 0 0;background:center/cover no-repeat;margin:-16px -20px 14px}
 .rscard:hover{box-shadow:0 2px 6px rgba(23,57,43,.1),0 14px 34px rgba(23,57,43,.1)}
-.rscard.past{border-top-color:var(--line)}
 .rscard .t1{display:flex;gap:10px;align-items:flex-start}
-.rscard .t1 b{font-size:16px;color:var(--green);line-height:1.25}
-.rscard .mand{font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gold-d)}
+.rscard .mand{display:block;font-size:19px;font-weight:700;color:var(--green);line-height:1.2;overflow-wrap:anywhere}
+.rscard .rst{display:block;font-size:13px;font-weight:700;color:var(--gold-d);margin-top:3px}
 .rscard .cd{margin-left:auto;font-size:11px;font-weight:700;color:#fff;background:var(--green);border-radius:999px;padding:3px 10px;white-space:nowrap}
 .rscard.past .cd{background:var(--soft)}
 .rscard .meta{font-size:12.5px;color:var(--mut)}
@@ -488,6 +492,7 @@ async function loadAll(){
   const mb = await sb.from('members').select('id,name,team,can_edit').order('created_at'); if (mb.error) throw mb.error;
   const lg = await sb.from('activity_log').select('at,user_name,roadshow_id,investor_id,action').order('at', { ascending:false }).limit(500); if (lg.error) throw lg.error;
   S = { roadshows, days, investors, ri, meetings, rms, members: mb.data||[], log: lg.data||[] };
+  await signBanners();
   loadedAt = Date.now(); stale = false;
 }
 async function reload(){
@@ -542,6 +547,61 @@ function subscribeRealtime(){
   rtChannel.subscribe();
 }
 document.addEventListener('visibilitychange', ()=>{ if (!document.hidden && entered && pending===0 && Date.now()-loadedAt > 60000) reload(); });
+
+/* ================= banners ================= */
+const BUCKET = 'dataroom', BAN = {};   /* path -> signed link, refreshed on every load */
+async function signBanners(){
+  const paths = S.roadshows.map(r=>r.banner_path).filter(p=>p && !BAN[p]); if (!paths.length) return;
+  try { const { data } = await sb.storage.from(BUCKET).createSignedUrls(paths, 86400); (data||[]).forEach(d=>{ if (d && d.signedUrl && d.path) BAN[d.path] = d.signedUrl; }); } catch(e){ console.error(e); }
+}
+function banStyle(r){ const u = r.banner_path && BAN[r.banner_path]; return u ? ' style="background-image:url(&quot;'+esc(u)+'&quot;)"' : ''; }
+/* shrink in the browser so banners stay light: 1600px wide at most, JPEG */
+function shrinkImage(file){
+  return new Promise((res, rej)=>{
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = ()=>{ const k = Math.min(1, 1600/img.naturalWidth), c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth*k); c.height = Math.round(img.naturalHeight*k);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      c.toBlob(b=>b ? res(b) : rej(new Error('could not read the image')), 'image/jpeg', .86); };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); rej(new Error('that file is not an image the browser can read')); };
+    img.src = url;
+  });
+}
+async function uploadBanner(rid, file){
+  if (!canEdit){ toast('View-only access. Changes are not saved.'); return; }
+  const r = rsById(rid), e = $('rs_err'); if (!r || !file) return;
+  if (!/^image\//.test(file.type)){ if (e) e.textContent = 'Choose an image file (JPG or PNG).'; return; }
+  if (e){ e.className = 'mferr'; e.textContent = 'Uploading the banner…'; }
+  pending++; updateChip();
+  try {
+    const blob = await shrinkImage(file), path = 'banners/'+rid+'/'+uid('b')+'.jpg', old = r.banner_path;
+    const up = await sb.storage.from(BUCKET).upload(path, blob, { contentType:'image/jpeg', upsert:false }); if (up.error) throw up.error;
+    const upd = await sb.from('roadshows').update({ banner_path:path }).eq('id', rid); if (upd.error){ try { await sb.storage.from(BUCKET).remove([path]); } catch(_){} throw upd.error; }
+    r.banner_path = path; BAN[path] = URL.createObjectURL(blob);
+    if (old){ try { await sb.storage.from(BUCKET).remove([old]); } catch(_){} }
+    const what = 'Banner image changed';
+    S.log.unshift({ at:new Date().toISOString(), user_name:me.name, action:what, roadshow_id:rid, investor_id:null });
+    await sb.from('activity_log').insert({ action:what, roadshow_id:rid });
+    saveError = false; lastSaved = new Date(); paintBanPrev(r); if (e){ e.textContent = 'Banner saved.'; }
+    toast('Banner updated');
+  } catch(err){ console.error(err); if (e){ e.className = 'mferr bad'; e.textContent = 'The banner was not saved: '+((err && err.message) || 'server error'); } }
+  finally { pending--; updateChip(); }
+}
+async function removeBanner(rid){
+  const r = rsById(rid), old = r && r.banner_path; if (!old || !canEdit) return;
+  pending++; updateChip();
+  try {
+    const upd = await sb.from('roadshows').update({ banner_path:null }).eq('id', rid); if (upd.error) throw upd.error;
+    r.banner_path = null; try { await sb.storage.from(BUCKET).remove([old]); } catch(_){}
+    await sb.from('activity_log').insert({ action:'Banner image removed', roadshow_id:rid });
+    saveError = false; lastSaved = new Date(); paintBanPrev(r); toast('Banner removed');
+  } catch(err){ console.error(err); toast('Not saved: '+((err && err.message) || 'server error')); }
+  finally { pending--; updateChip(); }
+}
+function paintBanPrev(r){
+  const p = $('rs_banprev'); if (!p) return;
+  const u = r.banner_path && BAN[r.banner_path]; p.style.backgroundImage = u ? 'url("'+u+'")' : '';
+  const x = $('rs_banrm'); if (x) x.classList.toggle('hide', !r.banner_path);
+}
 
 /* ================= small render helpers ================= */
 function pill(def, cls){ return '<span class="st '+(cls||'')+'" style="--st:'+def.t+';--sc:'+def.c+';--sk:'+def.k+'"><i></i>'+def.l+'</span>'; }
@@ -629,7 +689,8 @@ function renderHome(){
 function rsCard(r){
   const c = counts(mtgsOf(r.id)), ph = phase(r), p = pace(r), tg = +r.meeting_target||0, cl = clState(r);
   return '<button type="button" class="card rscard'+(ph.k==='past'?' past':'')+'" data-act="go" data-h="r/'+esc(r.id)+'">'
-    + '<div class="t1"><div><div class="mand">'+esc(r.mandate||'Mandate to be set')+'</div><b>'+esc(r.title)+'</b></div><span class="cd">'+ph.l+'</span></div>'
+    + '<span class="ban"'+banStyle(r)+'></span>'
+    + '<div class="t1"><div style="min-width:0"><span class="mand">'+esc(r.mandate||r.title)+'</span>'+(r.mandate?'<span class="rst">'+esc(r.title)+'</span>':'')+'</div><span class="cd">'+ph.l+'</span></div>'
     + '<div class="meta"><b>'+fmtRange(r.start_date, r.end_date)+'</b>'+(r.geographies?' · '+esc(r.geographies):'')+'</div>'
     + sbar(c, tg)
     + '<div class="cap"><span>'+booked(c)+' of '+tg+' confirmed'+(c.tentative?', '+c.tentative+' tentative':'')+'</span><span>'+riOf(r.id).length+' target investors</span></div>'
@@ -649,7 +710,7 @@ function renderRoadshow(rt){
   if (!r) return '<div class="card empty"><b>This roadshow no longer exists.</b><button type="button" class="btn pri" data-act="go" data-h="">Back to all roadshows</button></div>';
   const tab = TABS.some(t=>t[0]===rt.tab) ? rt.tab : 'overview', ph = phase(r);
   let h = '<div class="crumb"><button type="button" data-act="go" data-h="">Roadshows</button><span>/</span><span>'+esc(r.title)+'</span></div>';
-  h += '<div class="card ahead"><div class="row1"><h2>'+esc(r.title)+'</h2><span class="win">'+esc(r.mandate||'')+(r.mandate?' · ':'')+fmtRange(r.start_date, r.end_date)+(r.geographies?' · '+esc(r.geographies):'')+' · '+ph.l+'</span>'
+  h += '<div class="card ahead">'+(r.banner_path && BAN[r.banner_path] ? '<div class="rshero"'+banStyle(r)+'></div>' : '')+'<div class="row1"><h2>'+esc(r.mandate||r.title)+'</h2><span class="win">'+(r.mandate?esc(r.title)+' · ':'')+fmtRange(r.start_date, r.end_date)+(r.geographies?' · '+esc(r.geographies):'')+' · '+ph.l+'</span>'
     + '<span class="acts noprint"><button type="button" class="btn gho" data-act="rsedit" data-id="'+esc(r.id)+'">Edit roadshow</button><button type="button" class="btn pri" data-act="addmtg" data-rs="'+esc(r.id)+'">Add meeting</button></span></div></div>';
   h += '<div class="tabs" role="tablist">'+TABS.map(t=>'<button type="button" role="tab" data-act="go" data-h="r/'+esc(r.id)+'/'+t[0]+'" class="'+(tab===t[0]?'on':'')+'">'+t[1]+'</button>').join('')+'</div>';
   return h + (tab==='agenda' ? tabAgenda(r) : tab==='investors' ? tabInvestors(r) : tab==='outreach' ? tabOutreach(r) : tab==='plan' ? tabPlan(r) : tabOverview(r));
@@ -942,7 +1003,7 @@ function renderActivity(){
 
 /* ================= modals ================= */
 function openModal(html){ $('modalhost').innerHTML = '<div class="ovl" data-act="ovl">'+html+'</div>'; const f = $('modalhost').querySelector('input,select,textarea'); if (f) f.focus(); }
-function closeModal(){ const had = !!$('modalhost').innerHTML; $('modalhost').innerHTML = ''; mm = null; rsEdit = null; if (had && stale && pending===0) reload(); }
+function closeModal(){ const had = !!$('modalhost').innerHTML, wasRs = !!rsEdit; $('modalhost').innerHTML = ''; mm = null; rsEdit = null; if (wasRs && entered) render(true); if (had && stale && pending===0) reload(); }
 const mhead = t => '<div class="mh"><h3>'+t+'</h3><button type="button" class="mxx" data-act="closemodal">Close</button></div>';
 
 /* ---------- roadshow add / edit ---------- */
@@ -950,7 +1011,7 @@ function openRoadshow(id){
   const r = id ? rsById(id) : { id:'', mandate:'', title:'', gsc_product_id:'', start_date:'', end_date:'', geographies:'', meeting_target:16, pacing_start:today(), lock_date:'', notes:'', checklist:{} };
   rsEdit = r.id;
   const mandates = [...new Set(S.roadshows.map(x=>x.mandate).filter(Boolean))];
-  openModal('<div class="modal" role="dialog" aria-modal="true" aria-label="Roadshow">'+mhead(id?'Edit roadshow':'Add roadshow')+'<div class="mb"><div class="frm">'
+  const html_ = ('<div class="modal" role="dialog" aria-modal="true" aria-label="Roadshow">'+mhead(id?'Edit roadshow':'Add roadshow')+'<div class="mb"><div class="frm">'
     + '<div><label for="rs_m">Mandate (GP or fund)</label><input type="text" id="rs_m" list="rs_ml" value="'+esc(r.mandate)+'" placeholder="Patriot Financial Partners V"><datalist id="rs_ml">'+mandates.map(m=>'<option value="'+esc(m)+'">').join('')+'</datalist></div>'
     + '<div><label for="rs_t">Roadshow name</label><input type="text" id="rs_t" value="'+esc(r.title)+'" placeholder="GCC roadshow, February 2027"></div>'
     + '<div><label for="rs_s">First day</label><input type="date" id="rs_s" value="'+esc(r.start_date||'')+'"></div>'
@@ -961,8 +1022,12 @@ function openRoadshow(id){
     + '<div><label for="rs_p">Outreach started</label><input type="date" id="rs_p" value="'+esc(r.pacing_start||'')+'"></div>'
     + '<div><label for="rs_l">Agenda lock</label><input type="date" id="rs_l" value="'+esc(r.lock_date||'')+'"><div class="hint">Empty means one week before the first day.</div></div>'
     + '<div class="full"><label for="rs_x">Notes</label><textarea id="rs_x">'+esc(r.notes||'')+'</textarea></div>'
+    + (id ? '<div class="full"><span class="lab">Banner image</span><div class="banprev" id="rs_banprev"></div><div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn gho" data-act="banpick">Choose image</button><button type="button" class="btn warn'+(r.banner_path?'':' hide')+'" id="rs_banrm" data-act="banrm" data-id="'+esc(id)+'">Remove image</button><input type="file" id="rs_banfile" accept="image/*" class="hide" data-rs="'+esc(id)+'"><span class="hint" style="margin:0">Wide images work best. It is saved as soon as you choose it.</span></div></div>'
+         : '<div class="full hint">The banner image can be added under Edit roadshow once the roadshow exists.</div>')
     + '</div><div class="mferr bad" id="rs_err"></div>'+(id?'':'<div class="hint">Leave the dates empty if they are not agreed yet. One day is created for each date in the range, and each can be edited or removed later.</div>')+'</div>'
     + '<div class="mfoot">'+(id?'<button type="button" class="btn warn left" data-act="rsdel" data-id="'+esc(id)+'">Delete roadshow</button>':'')+'<button type="button" class="btn gho" data-act="closemodal">Cancel</button><button type="button" class="btn pri" data-act="rssave">'+(id?'Save':'Add roadshow')+'</button></div></div>');
+  openModal(html_);
+  if (id){ paintBanPrev(r); $('rs_banfile').addEventListener('change', e=>{ const f = e.target.files[0]; e.target.value = ''; if (f) uploadBanner(id, f); }); }
 }
 function saveRoadshow(){
   const v = { mandate:$('rs_m').value.trim(), title:$('rs_t').value.trim(), start_date:$('rs_s').value||null, end_date:$('rs_e').value||null, geographies:$('rs_g').value.trim(),
@@ -1192,6 +1257,8 @@ const ACT = {
   rsnew: () => openRoadshow(''),
   rsedit: el => openRoadshow(el.dataset.id),
   rssave: saveRoadshow,
+  banpick: () => $('rs_banfile').click(),
+  banrm: el => { if (sure(el, 'Click again to remove')) { removeBanner(el.dataset.id); el.dataset.sure = ''; el.textContent = 'Remove image'; } },
   rsdel: el => { if (!sure(el, 'Click again to delete everything in it')) return; const r = rsById(el.dataset.id);
     commit('Roadshow deleted: '+r.title, {}, ()=>{ S.roadshows = S.roadshows.filter(x=>x.id!==r.id); S.days = S.days.filter(x=>x.roadshow_id!==r.id); S.meetings = S.meetings.filter(x=>x.roadshow_id!==r.id); S.ri = S.ri.filter(x=>x.roadshow_id!==r.id); },
       ()=>[ sb.from('roadshows').delete().eq('id', r.id) ], true); closeModal(); go(''); },
