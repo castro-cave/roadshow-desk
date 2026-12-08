@@ -416,6 +416,7 @@ let queue = Promise.resolve(), rtChannel = null, rtTimer = null;
 let agMode = window.innerWidth < 700 ? 'list' : 'grid';
 const F = { lq:'', lsig:'', lcountry:'', lsort:'last90', q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:'', showPast:false, actRs:'' };
 let mm = null, rsEdit = null;
+let remMin = false; try { remMin = localStorage.getItem('gs_remmin')==='1'; } catch(_){}
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -825,9 +826,9 @@ function renderHome(){
     + '<div class="kpis" style="margin-top:14px">'+tile(up.length,'Open roadshows')+tile(booked(c),'Meetings confirmed','of '+tgt+' targeted')+tile(c.tentative,'Tentative')+tile(c.target,'Target slots')+tile(past.length,'Completed')+'</div></div>';
   if (!all.length) return h + '<div class="card empty"><b>No roadshows yet.</b>Add the first one with its mandate, dates, geographies and meeting target.<br><button type="button" class="btn pri" data-act="rsnew">Add roadshow</button></div>';
   const dn = dueNow();
-  if (dn.length) h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><h4 style="margin:0">Reminders due now</h4><span class="pace late'+(dn.some(o=>o.x.st==='late')?'':' hide')+'">'+dn.filter(o=>o.x.st==='late').length+' overdue</span><span class="pace">'+dn.filter(o=>o.x.st==='soon').length+' due within a week</span></div><ul class="remind">'
+  if (dn.length) h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap'+(remMin?'':';margin-bottom:6px')+'"><h4 style="margin:0">Reminders due now</h4><span class="pace late'+(dn.some(o=>o.x.st==='late')?'':' hide')+'">'+dn.filter(o=>o.x.st==='late').length+' overdue</span><span class="pace">'+dn.filter(o=>o.x.st==='soon').length+' due within a week</span><button type="button" class="lnk" style="margin-left:auto" data-act="remmin" aria-expanded="'+(!remMin)+'">'+(remMin?'Show':'Minimize')+'</button></div>'+(remMin?'</div>':'<ul class="remind">'
     + dn.slice(0, 12).map(o=>'<li><input type="checkbox" data-chg="cl" data-rs="'+esc(o.r.id)+'" data-k="'+o.x.i.k+'" aria-label="Mark done: '+esc(o.x.i.l)+'"><span class="rw"><button type="button" class="lnk" style="padding:0;font-size:13px" data-act="go" data-h="r/'+esc(o.r.id)+'">'+esc(o.r.mandate||o.r.title)+'</button> · '+o.x.i.l+'</span>'+clDue(o.x)+'</li>').join('')
-    + '</ul>'+(dn.length>12?'<div class="hint">And '+(dn.length-12)+' more inside the roadshows.</div>':'')+'</div>';
+    + '</ul>'+(dn.length>12?'<div class="hint">And '+(dn.length-12)+' more inside the roadshows.</div>':'')+'</div>');
   h += '<div class="secttl">Open, '+up.length+'</div>';
   h += up.length ? '<div class="rsgrid">'+up.map(rsCard).join('')+'</div>' : '<div class="mutcell">No open roadshows.</div>';
   if (past.length){
@@ -1466,6 +1467,7 @@ const ACT = {
   undo: undoLast,
   togglepast: () => { F.showPast = !F.showPast; render(); },
   agmode: el => { agMode = el.dataset.m; render(); },
+  remmin: () => { remMin = !remMin; try { localStorage.setItem('gs_remmin', remMin?'1':''); } catch(_){} render(true); },
   print: () => { agMode = 'list'; render(); setTimeout(()=>window.print(), 60); },
   clrf: () => { Object.assign(F, {lq:'', lsig:'', lcountry:'', q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:''}); render(); },
   rsnew: () => openRoadshow(''),
