@@ -73,6 +73,17 @@ nav button.on{color:var(--green);border-bottom-color:var(--gold);font-weight:700
 .whoami{font-size:12.5px;font-weight:700;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .hbtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:12.5px;color:var(--mut);white-space:nowrap}
 .hbtn:hover{border-color:var(--green);color:var(--green)}
+.nbadge{display:inline-block;min-width:17px;padding:1px 5px;border-radius:999px;background:#b3261e;color:#fff;font-size:10.5px;font-weight:700;line-height:15px;text-align:center;vertical-align:1px}
+.dchips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 2px}
+.dchip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 10px 5px 12px;font-size:12.5px;display:inline-flex;align-items:center;gap:8px;color:var(--ink)}
+.dchip.on{border-color:var(--green);box-shadow:inset 0 0 0 1px var(--green)}
+.dchip b{font-weight:700}
+.dchip .c{background:var(--fill);border-radius:999px;padding:1px 7px;font-size:11px;font-weight:700;color:var(--mut)}
+.dchip .c.hot{background:#fbeceb;color:#8f2424}
+.dchip button{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}
+.dchip .x{color:var(--soft);font-size:11px}
+.rqrs{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;max-height:190px;overflow:auto;padding:8px 10px;background:var(--fill);border-radius:8px;font-size:13px}
+.rqrs label{display:flex;gap:7px;align-items:center;font-weight:400;margin:0;text-transform:none;letter-spacing:0;color:var(--ink)}
 .hbtn:disabled{opacity:.4;cursor:default;border-color:var(--line);color:var(--mut)}
 .sorth{border:0;background:none;padding:0;margin:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .sorth .sarr{font-size:10px;opacity:.55;letter-spacing:0}
@@ -409,13 +420,14 @@ const WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], WDL = ['Sunday','Monday'
 const MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 /* ================= state ================= */
-let S = { roadshows:[], days:[], investors:[], ri:[], meetings:[], rms:[], members:[], log:[], lp:[] };
+let S = { roadshows:[], days:[], investors:[], ri:[], meetings:[], rms:[], members:[], log:[], lp:[], deputies:[], requests:[] };
 let sb = null, me = null, canEdit = false, entered = false, entering = false, needsPassword = false;
 let pending = 0, lastSaved = null, saveError = false, stale = false, loadedAt = 0;
 let queue = Promise.resolve(), rtChannel = null, rtTimer = null;
 let agMode = window.innerWidth < 700 ? 'list' : 'grid';
-const F = { lq:'', lsig:'', lcountry:'', lsort:'last90', q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:'', showPast:false, actRs:'' };
+const F = { lq:'', lsig:'', lcountry:'', lsort:'last90', rqwho:'', rqopen:'open', rqdep:'', q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:'', showPast:false, actRs:'' };
 let mm = null, rsEdit = null;
+const MIN = { dep:false, rm:false }; try { Object.assign(MIN, JSON.parse(localStorage.getItem('gs_min')||'{}')); } catch(_){}
 let remMin = false; try { remMin = localStorage.getItem('gs_remmin')==='1'; } catch(_){}
 
 const $ = id => document.getElementById(id);
@@ -541,7 +553,8 @@ async function loadAll(){
   const mb = await sb.from('members').select('id,name,team,can_edit').order('created_at'); if (mb.error) throw mb.error;
   const lg = await sb.from('activity_log').select('at,user_name,roadshow_id,investor_id,action').order('at', { ascending:false }).limit(500); if (lg.error) throw lg.error;
   const lp = await page('lp_activity','gsc_name');
-  S = { roadshows, days, investors, ri, meetings, rms, members: mb.data||[], log: lg.data||[], lp };
+  const deputies = await page('deputies','sort_order'), requests = await page('meeting_requests','created_at');
+  S = { roadshows, days, investors, ri, meetings, rms, members: mb.data||[], log: lg.data||[], lp, deputies, requests };
   await signBanners();
   loadedAt = Date.now(); stale = false;
 }
@@ -579,7 +592,7 @@ function commit(what, ctx, apply, write, quiet){
   return true;
 }
 /* undo: every change records what it altered, so the last ones can be reversed */
-const UT = [['roadshows','roadshows',['id']],['days','roadshow_days',['id']],['investors','investors',['id']],['rms','rms',['id']],['ri','roadshow_investors',['roadshow_id','investor_id']],['meetings','meetings',['id']]];
+const UT = [['roadshows','roadshows',['id']],['days','roadshow_days',['id']],['investors','investors',['id']],['rms','rms',['id']],['ri','roadshow_investors',['roadshow_id','investor_id']],['meetings','meetings',['id']],['deputies','deputies',['id']],['requests','meeting_requests',['id']]];
 let undoStack = [], undoing = false;
 const ukey = (ks,row) => ks.map(k=>row[k]).join('|');
 const uwhere = (q,ks,row) => ks.reduce((a,k)=>a.eq(k,row[k]), q);
@@ -681,7 +694,7 @@ window.addEventListener('beforeunload', e=>{ if (pending>0){ e.preventDefault();
 function subscribeRealtime(){
   if (rtChannel) return;
   rtChannel = sb.channel('gs-live');
-  ['roadshows','roadshow_days','investors','roadshow_investors','meetings','rms'].forEach(t=>{
+  ['roadshows','roadshow_days','investors','roadshow_investors','meetings','rms','deputies','meeting_requests'].forEach(t=>{
     rtChannel.on('postgres_changes', { event:'*', schema:'public', table:t }, p=>{
       const n = (p && p.new) || {};
       if (me && n.updated_by===me.id) return;
@@ -791,19 +804,19 @@ function search(q, list){
 function route(){
   const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (p[0]==='r' && p[1]) return { v:'rs', id:decodeURIComponent(p[1]), tab:p[2]||'overview' };
-  if (['investors','team','activity','lps'].includes(p[0])) return { v:p[0] };
+  if (['investors','team','activity','lps','requests'].includes(p[0])) return { v:p[0] };
   return { v:'home' };
 }
 function go(h){ if (location.hash === '#/'+h) render(); else location.hash = '#/'+h; }
 window.addEventListener('hashchange', ()=>{ if (entered){ closeModal(); render(); window.scrollTo({top:0}); } });
-const NAVS = [['','Roadshows'],['lps','LP view'],['investors','Investor base'],['team','Team'],['activity','Activity']];
+const NAVS = [['','Roadshows'],['requests','Requests'],['lps','LP view'],['investors','Investor base'],['team','Team'],['activity','Activity']];
 function render(keep){
   const r = route();
   const sc = keep && document.querySelector('.tscroll'), wk = keep && document.querySelector('.wkscroll');
   const st = sc ? sc.scrollTop : 0, sl = wk ? wk.scrollLeft : 0;
   const cur = r.v==='home' || r.v==='rs' ? '' : r.v;
-  $('nav').innerHTML = NAVS.map(n=>'<button type="button" data-act="go" data-h="'+n[0]+'" class="'+(cur===n[0]?'on':'')+'">'+n[1]+'</button>').join('');
-  $('view').innerHTML = r.v==='rs' ? renderRoadshow(r) : r.v==='investors' ? renderBase() : r.v==='lps' ? renderLps() : r.v==='team' ? renderTeam() : r.v==='activity' ? renderActivity() : renderHome();
+  $('nav').innerHTML = NAVS.map(n=>'<button type="button" data-act="go" data-h="'+n[0]+'" class="'+(cur===n[0]?'on':'')+'">'+n[1]+(n[0]==='requests' && rqMine().length ? ' <span class="nbadge">'+rqMine().length+'</span>' : '')+'</button>').join('');
+  $('view').innerHTML = r.v==='rs' ? renderRoadshow(r) : r.v==='investors' ? renderBase() : r.v==='lps' ? renderLps() : r.v==='requests' ? renderRequests() : r.v==='team' ? renderTeam() : r.v==='activity' ? renderActivity() : renderHome();
   if (r.v==='rs' && r.tab==='agenda' && agMode==='grid') bindGrid();
   if (r.v==='rs' && r.tab==='overview') bindChart();
   bindSort(); updateUndo();
@@ -1209,6 +1222,84 @@ function renderTeam(){
   return h;
 }
 
+/* ================= requests ================= */
+const RQ = {
+  requested:{l:'Requested', c:'#b6955b', t:'#f4ede2', k:'#77521f'},
+  in_progress:{l:'In progress', c:'#6f8fb3', t:'#eaf0f6', k:'#35506e'},
+  set:{l:'Meeting set', c:'#2e8b57', t:'#e4f3ea', k:'#0c5a3a'},
+  not_possible:{l:'Not possible', c:'#b3261e', t:'#fbeceb', k:'#8f2424'}
+};
+const RQ_ORDER = ['requested','in_progress','set','not_possible'];
+const rqOpen = q => q.status==='requested' || q.status==='in_progress';
+const dep = id => S.deputies.find(x=>x.id===id);
+const isDep = id => !!dep(id);
+const toName = id => { const d = dep(id); return d ? d.name : (rmName(id) || 'Removed name'); };
+const myRm = () => me ? S.rms.find(x=>x.name.toLowerCase()===String(me.name||'').toLowerCase()) : null;
+const rqMine = () => { const m = myRm(); return m ? S.requests.filter(q=>q.to_id===m.id && rqOpen(q)) : []; };
+function rqRows(list){
+  return list.map(q=>{ const x = inv(q.investor_id)||{name:'Removed investor'}, r = rsById(q.roadshow_id);
+    return '<tr><td class="org" style="white-space:nowrap">'+esc(toName(q.to_id))+'</td>'
+      + '<td class="org">'+esc(x.name)+'</td>'
+      + '<td>'+(r ? '<button type="button" class="lnk" style="padding:0;font-size:13px;text-align:left" data-act="go" data-h="r/'+esc(r.id)+'/investors">'+esc(r.mandate||r.title)+'</button>' : '')+'</td>'
+      + '<td>'+esc(q.from_name||rmName(q.from_id)||'')+'</td>'
+      + '<td data-sv="'+esc(q.created_at||'')+'" style="white-space:nowrap">'+(q.created_at ? fmtShort(String(q.created_at).slice(0,10)) : '')+'</td>'
+      + '<td>'+selPill(RQ, RQ_ORDER, q.status, 'data-chg="rqst" data-id="'+esc(q.id)+'" aria-label="Request status"', '')+'</td>'
+      + '<td><input class="inl" type="text" value="'+esc(q.note||'')+'" placeholder="Note" data-chg="rqnote" data-id="'+esc(q.id)+'" aria-label="Note"></td>'
+      + '<td style="text-align:right"><button type="button" class="lnk" style="color:var(--soft)" data-act="rqdel" data-id="'+esc(q.id)+'">Remove</button></td></tr>'; }).join('');
+}
+const RQ_HEAD = '<thead><tr><th>Asked to</th><th>Investor</th><th>Roadshow</th><th>Requested by</th><th>Date</th><th>Status</th><th>Note</th><th></th></tr></thead>';
+function renderRequests(){
+  const m = myRm(), who = F.rqwho || (m ? 'to' : 'all'), byDate = (a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''));
+  const live = S.requests.filter(q=>F.rqopen==='all' || rqOpen(q)).sort(byDate);
+  const dq = live.filter(q=>isDep(q.to_id) && (!F.rqdep || q.to_id===F.rqdep));
+  let rq = live.filter(q=>!isDep(q.to_id));
+  if (m && who==='to') rq = rq.filter(q=>q.to_id===m.id); else if (m && who==='from') rq = rq.filter(q=>q.from_id===m.id);
+  const openAll = S.requests.filter(rqOpen), nDep = openAll.filter(q=>isDep(q.to_id)).length;
+  let h = '<div class="crumb">Requests</div><div class="card ahead"><div class="row1"><h2>Meeting requests</h2><span class="win">Who was asked to set which meeting, and where each request stands.</span><button type="button" class="btn pri" style="margin-left:auto" data-act="rqnew">New request</button></div>'
+    + '<div class="kpis" style="margin-top:14px">'+tile(rqMine().length,'Open for me')+tile(m ? openAll.filter(q=>q.from_id===m.id).length : 0,'Open, asked by me')+tile(nDep,'Open with deputies')+tile(openAll.length,'Open in total')+'</div></div>';
+  /* deputies */
+  h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h4 style="margin:0">Requests to deputies</h4><span class="pace'+(nDep?' late':'')+'">'+nDep+' open</span>'+(MIN.dep?'':'<span class="hint" style="margin:0">Deputies do not use this platform. Follow up with them directly.</span>')+'<button type="button" class="lnk" style="margin-left:auto" data-act="secmin" data-k="dep" aria-expanded="'+(!MIN.dep)+'">'+(MIN.dep?'Show':'Minimize')+'</button></div>';
+  if (!MIN.dep){
+    h += '<div class="dchips">'+S.deputies.map(d=>{ const n = openAll.filter(q=>q.to_id===d.id).length;
+        return '<span class="dchip'+(F.rqdep===d.id?' on':'')+'"><button type="button" data-act="rqdep" data-id="'+esc(d.id)+'" title="Show only '+esc(d.name)+'"><b>'+esc(d.name)+'</b></button><span class="c'+(n?' hot':'')+'">'+n+'</span><button type="button" class="lnk" style="padding:0;font-size:12px" data-act="rqnew" data-to="'+esc(d.id)+'">Ask</button><button type="button" class="x" data-act="dpdel" data-id="'+esc(d.id)+'" title="Remove from the list">Remove</button></span>'; }).join('')
+      + '<span class="dchip" style="padding:3px 8px 3px 12px"><input type="text" id="newdp" placeholder="Add a name" style="border:0;background:none;width:110px;font-size:12.5px;outline:0" aria-label="New deputy name"><button type="button" class="lnk" style="padding:0" data-act="dpadd">Add</button></span></div>';
+    h += dq.length ? '<div class="tscroll" style="margin-top:10px"><table class="tb">'+RQ_HEAD+'<tbody>'+rqRows(dq)+'</tbody></table></div>'
+      : '<div class="mutcell" style="margin-top:10px">'+(F.rqdep ? 'Nothing '+(F.rqopen==='all'?'':'open ')+'with '+esc(toName(F.rqdep))+'.' : 'No '+(F.rqopen==='all'?'':'open ')+'requests with deputies.')+'</div>';
+  }
+  h += '</div>';
+  /* between RMs */
+  h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h4 style="margin:0">Requests between RMs</h4><span class="pace">'+openAll.filter(q=>!isDep(q.to_id)).length+' open</span>'
+    + (MIN.rm ? '' : '<select data-flt="rqwho" aria-label="Whose requests" style="border:0;border-radius:8px;padding:6px 9px;background:var(--fill);font-size:12.5px">'+(m ? opt('to','Asked to me',who)+opt('from','Asked by me',who) : '')+opt('all','Everyone',who)+'</select>')
+    + '<button type="button" class="lnk" style="margin-left:auto" data-act="secmin" data-k="rm" aria-expanded="'+(!MIN.rm)+'">'+(MIN.rm?'Show':'Minimize')+'</button></div>';
+  if (!MIN.rm) h += rq.length ? '<div class="tscroll" style="margin-top:10px"><table class="tb">'+RQ_HEAD+'<tbody>'+rqRows(rq)+'</tbody></table></div>' : '<div class="mutcell" style="margin-top:10px">No requests here.</div>';
+  h += '</div><div class="fbarrow" style="margin-top:12px"><select data-flt="rqopen" aria-label="Open or closed">'+opt('open','Showing open requests only',F.rqopen)+opt('all','Showing open and closed',F.rqopen)+'</select></div>';
+  return h;
+}
+function openRequest(to){
+  const m = myRm(), t = today(), open = S.roadshows.filter(r=>!r.archived && !(r.start_date && (r.end_date||r.start_date) < t)).sort((a,b)=>String(a.mandate||a.title).localeCompare(String(b.mandate||b.title)));
+  openModal('<div class="modal" role="dialog" aria-modal="true" aria-label="New request">'+mhead('New meeting request')+'<div class="mb"><div class="frm">'
+    + '<div><label for="rq_to">Ask</label><select id="rq_to">'+opt('','Choose a name',to)+'<optgroup label="Deputies">'+S.deputies.map(d=>opt(d.id,d.name,to)).join('')+'</optgroup><optgroup label="RMs">'+S.rms.map(r=>opt(r.id,r.name,to)).join('')+'</optgroup></select></div>'
+    + '<div><label for="rq_from">Requested by</label><select id="rq_from">'+(m ? '' : opt('',me.name,''))+S.rms.map(r=>opt(r.id,r.name,m?m.id:'')).join('')+'</select></div>'
+    + '<div class="full"><label for="rq_inv">Investor</label><input type="text" id="rq_inv" list="rq_il" placeholder="Start typing a name from the investor base" autocomplete="off"><datalist id="rq_il">'+invs().map(i=>'<option value="'+esc(i.name)+'">').join('')+'</datalist></div>'
+    + '<div class="full"><span class="lab">For which roadshows</span><div class="rqrs">'+(open.length ? open.map(r=>'<label><input type="checkbox" class="rq_rs" value="'+esc(r.id)+'">'+esc(r.mandate||r.title)+'</label>').join('') : 'No open roadshows.')+'</div></div>'
+    + '<div class="full"><label for="rq_note">Note</label><input type="text" id="rq_note" placeholder="Optional"></div>'
+    + '</div><div class="mferr bad" id="rq_err"></div></div><div class="mfoot"><button type="button" class="btn gho" data-act="closemodal">Cancel</button><button type="button" class="btn pri" data-act="rqsave">Add request</button></div></div>');
+}
+function saveRequest(){
+  const to = $('rq_to').value, from = $('rq_from').value, nm = $('rq_inv').value.trim().toLowerCase(), note = $('rq_note').value.trim(), e = $('rq_err');
+  const x = invs().find(i=>i.name.toLowerCase()===nm), rids = [...document.querySelectorAll('.rq_rs:checked')].map(c=>c.value);
+  if (!to){ e.textContent = 'Choose who is being asked.'; return; }
+  if (to===from){ e.textContent = 'The two names are the same.'; return; }
+  if (!x){ e.textContent = 'Pick an investor from the list. New names are added in Investor base first.'; return; }
+  if (!rids.length){ e.textContent = 'Tick at least one roadshow.'; return; }
+  const now = new Date().toISOString();
+  const rows = rids.filter(rid=>!S.requests.some(q=>rqOpen(q) && q.to_id===to && q.investor_id===x.id && q.roadshow_id===rid))
+    .map(rid=>({ id:uid('rq'), to_id:to, from_id:from||null, from_name:from ? rmName(from) : me.name, investor_id:x.id, roadshow_id:rid, status:'requested', note, created_at:now }));
+  if (!rows.length){ e.textContent = 'That request is already open.'; return; }
+  commit('meeting request to '+toName(to)+' for '+rows.map(q=>{ const r = rsById(q.roadshow_id); return r.mandate||r.title; }).join(', '), {inv:x.id, rs:rows.length===1?rows[0].roadshow_id:null}, ()=>{ S.requests.push(...rows); }, ()=>[ sb.from('meeting_requests').insert(rows) ]);
+  closeModal();
+}
+
 /* ================= activity ================= */
 function renderActivity(){
   const items = S.log.filter(a=>!F.actRs || a.roadshow_id===F.actRs);
@@ -1465,6 +1556,20 @@ const ACT = {
   closemodal: closeModal,
   settings: openSettings,
   undo: undoLast,
+  rqnew: el => openRequest(el.dataset.to||''),
+  rqsave: saveRequest,
+  rqdel: el => { if (!sure(el, 'Click again')) return; const q = S.requests.find(y=>y.id===el.dataset.id); if (!q) return;
+    commit('meeting request to '+toName(q.to_id)+' removed', {rs:q.roadshow_id, inv:q.investor_id}, ()=>{ S.requests = S.requests.filter(y=>y.id!==q.id); }, ()=>[ sb.from('meeting_requests').delete().eq('id', q.id) ]); },
+  rqdep: el => { F.rqdep = F.rqdep===el.dataset.id ? '' : el.dataset.id; render(true); },
+  secmin: el => { MIN[el.dataset.k] = !MIN[el.dataset.k]; try { localStorage.setItem('gs_min', JSON.stringify(MIN)); } catch(_){} render(true); },
+  dpadd: () => { const n = $('newdp').value.trim(); if (!n) return; if (S.deputies.some(x=>x.name.toLowerCase()===n.toLowerCase())){ toast('That name is already on the list.'); return; }
+    const row = { id:uid('dp'), name:n, sort_order:S.deputies.reduce((a,x)=>Math.max(a, x.sort_order||0), 0)+1 };
+    commit('Deputy added: '+n, {}, ()=>{ S.deputies.push(row); }, ()=>[ sb.from('deputies').insert(row) ]); },
+  dpdel: el => { const d = dep(el.dataset.id); if (!d) return; const n = S.requests.filter(q=>q.to_id===d.id).length;
+    if (n){ toast('Remove the '+plural(n,'request')+' with '+d.name+' first.'); return; }
+    if (!sure(el, 'Click again')) return;
+    commit('Deputy removed: '+d.name, {}, ()=>{ S.deputies = S.deputies.filter(y=>y.id!==d.id); if (F.rqdep===d.id) F.rqdep = ''; }, ()=>[ sb.from('deputies').delete().eq('id', d.id) ]); },
+
   togglepast: () => { F.showPast = !F.showPast; render(); },
   agmode: el => { agMode = el.dataset.m; render(); },
   remmin: () => { remMin = !remMin; try { localStorage.setItem('gs_remmin', remMin?'1':''); } catch(_){} render(true); },
@@ -1476,7 +1581,7 @@ const ACT = {
   banpick: () => $('rs_banfile').click(),
   banrm: el => { if (sure(el, 'Click again to remove')) { removeBanner(el.dataset.id); el.dataset.sure = ''; el.textContent = 'Remove image'; } },
   rsdel: el => { if (!sure(el, 'Click again to delete everything in it')) return; const r = rsById(el.dataset.id);
-    commit('Roadshow deleted: '+r.title, {}, ()=>{ S.roadshows = S.roadshows.filter(x=>x.id!==r.id); S.days = S.days.filter(x=>x.roadshow_id!==r.id); S.meetings = S.meetings.filter(x=>x.roadshow_id!==r.id); S.ri = S.ri.filter(x=>x.roadshow_id!==r.id); },
+    commit('Roadshow deleted: '+r.title, {}, ()=>{ S.roadshows = S.roadshows.filter(x=>x.id!==r.id); S.days = S.days.filter(x=>x.roadshow_id!==r.id); S.meetings = S.meetings.filter(x=>x.roadshow_id!==r.id); S.requests = S.requests.filter(x=>x.roadshow_id!==r.id); S.ri = S.ri.filter(x=>x.roadshow_id!==r.id); },
       ()=>[ sb.from('roadshows').delete().eq('id', r.id) ], true); closeModal(); go(''); },
   slot: (el, e) => { if (e.target !== el) return; openMeeting('', { rs:el.dataset.rs, d:el.dataset.d, t:fromMin(slotAt(el, e)) }); },
   addmtg: el => openMeeting('', { rs:el.dataset.rs, inv:el.dataset.id||'' }),
@@ -1534,6 +1639,10 @@ function setCl(r, k, patch, what){
   commit(what, {rs:r.id}, ()=>{ r.checklist = next; }, ()=>[ sb.from('roadshows').update({ checklist:next }).eq('id', r.id) ]);
 }
 const CHG = {
+  rqst: el => { const q = S.requests.find(y=>y.id===el.dataset.id), v = el.value; if (!q) return;
+    commit('request to '+toName(q.to_id)+' set to '+RQ[v].l, {rs:q.roadshow_id, inv:q.investor_id}, ()=>{ q.status = v; }, ()=>[ sb.from('meeting_requests').update({ status:v }).eq('id', q.id) ]); },
+  rqnote: el => { const q = S.requests.find(y=>y.id===el.dataset.id), v = el.value.trim(); if (!q || v===(q.note||'')) return;
+    commit('request note updated'+(v?': '+v:''), {rs:q.roadshow_id, inv:q.investor_id}, ()=>{ q.note = v; }, ()=>[ sb.from('meeting_requests').update({ note:v }).eq('id', q.id) ], true); },
   cl: el => { const r = rsById(el.dataset.rs), i = CL.find(x=>x.k===el.dataset.k), on = el.checked;
     setCl(r, i.k, on ? { done:true, by:me.name, at:new Date().toISOString() } : { done:false }, 'Checklist: '+i.l+(on?' done':' reopened')); },
   clna: el => { const r = rsById(el.dataset.rs), i = CL.find(x=>x.k===el.dataset.k), na = el.value==='1';
@@ -1577,6 +1686,7 @@ document.addEventListener('input', e=>{
 document.addEventListener('keydown', e=>{
   if (e.key==='Escape' && $('modalhost').innerHTML) closeModal();
   if (e.key==='Enter' && e.target.id==='newrm'){ e.preventDefault(); ACT.rmadd(); }
+  if (e.key==='Enter' && e.target.id==='newdp'){ e.preventDefault(); ACT.dpadd(); }
   if (e.key==='Enter' && e.target.classList && e.target.classList.contains('inl')) e.target.blur();
 });
 
