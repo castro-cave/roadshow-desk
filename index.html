@@ -573,8 +573,9 @@ function mtgState(rid, iid){
   return {k:''};
 }
 /* low-activity periods: scheduling is expected to run at a fraction of the normal pace on these days.
-   rate 0.2 means one fifth of a normal day. Add a line here for any other period. */
-const QUIET = [{ from:'2026-12-20', to:'2027-01-04', label:'Team leave', rate:0.2 }];
+   rate 0 means no meetings are expected to be arranged (the target line stays flat); 0.2 would mean one fifth of a normal day.
+   Add a line here for any other period. */
+const QUIET = [{ from:'2026-12-20', to:'2027-01-04', label:'Team leave', rate:0 }];
 const quietOn = d => QUIET.find(q=>d>=q.from && d<=q.to);
 const dayRate = d => { const q = quietOn(d); return q ? q.rate : 1; };
 /* share of the target expected by day d, from the start of outreach to the lock date, counting quiet days at their lower rate */
@@ -1105,7 +1106,7 @@ function chartHtml(r){
     const x1 = X(Math.max(0, a-0.5)), x2 = X(Math.min(D.n, b+0.5)), wide = x2-x1 >= 150;
     g += '<rect x="'+x1+'" y="'+T+'" width="'+(x2-x1)+'" height="'+phh+'" fill="#b6955b" opacity="0.13"/>';
     g += '<text x="'+((x1+x2)/2)+'" y="'+(T+26)+'" text-anchor="middle" style="fill:#77521f;font-weight:700">'+esc(q.label)+(wide ? ', '+fmtShort(q.from)+' to '+fmtShort(q.to) : '')+'</text>';
-    quietNote += ' The shaded period ('+esc(q.label.toLowerCase())+', '+fmtDate(q.from)+' to '+fmtDate(q.to)+') counts at '+Math.round(q.rate*100)+'% of a normal day, so the line is flatter there and steeper around it.';
+    quietNote += ' The shaded period ('+esc(q.label.toLowerCase())+', '+fmtDate(q.from)+' to '+fmtDate(q.to)+')'+(q.rate ? ' counts at '+Math.round(q.rate*100)+'% of a normal day, so the line is flatter there and steeper around it.' : ' expects no meetings to be arranged, so the line stays flat there and is steeper before and after.');
   });
   g += '<line x1="'+X(li)+'" x2="'+X(li)+'" y1="'+T+'" y2="'+(T+phh)+'" stroke="#b6955b" stroke-dasharray="3 3"/><text x="'+(X(li)-5)+'" y="'+(T+10)+'" text-anchor="end" style="fill:#77521f;font-weight:700">Agenda lock, '+fmtShort(D.lock)+'</text>';
   if (ti>=0 && ti<=D.n) g += '<line x1="'+X(ti)+'" x2="'+X(ti)+'" y1="'+T+'" y2="'+(T+phh)+'" stroke="#c5c9c5"/><text x="'+(X(ti)+4)+'" y="'+(T+phh-5)+'">Today</text>';
@@ -1135,7 +1136,7 @@ function bindChart(){
     const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * W;
     const i = Math.max(0, Math.min(D.n, Math.round((x-L)/pw*D.n))), p = D.pts[i], px = L + (D.n ? i/D.n*pw : 0);
     cx.setAttribute('x1', px); cx.setAttribute('x2', px); cx.setAttribute('visibility', 'visible');
-    tip.innerHTML = '<b>'+fmtDay(p.d)+'</b>'+(p.quiet ? esc(p.quiet.label)+', slower pace expected<br>' : '')+'Target line: '+(Math.round(p.target*10)/10)+(p.conf!=null ? '<br>Confirmed: '+p.conf+'<br>Tentative or confirmed: '+p.sched : '');
+    tip.innerHTML = '<b>'+fmtDay(p.d)+'</b>'+(p.quiet ? esc(p.quiet.label)+(p.quiet.rate ? ', slower pace expected' : ', no scheduling expected')+'<br>' : '')+'Target line: '+(Math.round(p.target*10)/10)+(p.conf!=null ? '<br>Confirmed: '+p.conf+'<br>Tentative or confirmed: '+p.sched : '');
     tip.style.left = (px/W*b.width)+'px'; tip.style.top = '40px'; tip.classList.remove('hide');
   };
   hit.addEventListener('mousemove', move);
