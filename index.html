@@ -148,6 +148,14 @@ footer{max-width:1400px;margin:0 auto;padding:0 20px 36px;color:var(--soft);font
 /* master list */
 .rsgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
 /* home calendar: one row per week, one bar per roadshow, bars stack only when roadshows overlap */
+/* minimize and show buttons: a bordered pill with a chevron so they are easy to spot */
+.minbtn{margin-left:auto;display:inline-flex;align-items:center;gap:7px;border:1.5px solid var(--green);background:#fff;color:var(--green);border-radius:999px;padding:5px 13px 5px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;flex:none}
+.minbtn svg{width:14px;height:14px;flex:none;transition:transform .15s}
+.minbtn:hover{background:var(--green);color:#fff}
+.minbtn.closed{background:var(--green);color:#fff}
+.minbtn.closed:hover{background:var(--green2)}
+.minbtn.closed svg{transform:rotate(180deg)}
+.minbtn:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .calscroll{overflow-x:auto;margin:0 -4px;padding:0 4px}
 .calin{min-width:820px}
 .calwk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);row-gap:5px;padding-bottom:8px}
@@ -466,7 +474,8 @@ let queue = Promise.resolve(), rtChannel = null, rtTimer = null;
 let agMode = window.innerWidth < 700 ? 'list' : 'grid';
 const F = { lq:'', lsig:'', lcountry:'', lsort:'last90', rqwho:'', rqopen:'open', rqdep:'', q:'', rm:'', os:'', ms:'', country:'', bq:'', bcountry:'', btype:'', brm:'', showPast:false, actRs:'' };
 let mm = null, rsEdit = null;
-const MIN = { dep:false, rm:false }; try { Object.assign(MIN, JSON.parse(localStorage.getItem('gs_min')||'{}')); } catch(_){}
+const minBtn = (isMin, attrs) => '<button type="button" class="minbtn'+(isMin?' closed':'')+'" '+attrs+' aria-expanded="'+(!isMin)+'"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10.5 8 6l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'+(isMin?'Show':'Minimize')+'</button>';
+const MIN = { dep:false, rm:false, cal:false }; try { Object.assign(MIN, JSON.parse(localStorage.getItem('gs_min')||'{}')); } catch(_){}
 let remMin = false; try { remMin = localStorage.getItem('gs_remmin')==='1'; } catch(_){}
 
 const $ = id => document.getElementById(id);
@@ -913,7 +922,7 @@ function renderHome(){
   if (!all.length) return h + '<div class="card empty"><b>No roadshows yet.</b>Add the first one with its mandate, dates, geographies and meeting target.<br><button type="button" class="btn pri" data-act="rsnew">Add roadshow</button></div>';
   h += calHtml(all);
   const dn = dueNow();
-  if (dn.length) h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap'+(remMin?'':';margin-bottom:6px')+'"><h4 style="margin:0">Reminders due now</h4><span class="pace late'+(dn.some(o=>o.x.st==='late')?'':' hide')+'">'+dn.filter(o=>o.x.st==='late').length+' overdue</span><span class="pace">'+dn.filter(o=>o.x.st==='soon').length+' due within a week</span><button type="button" class="lnk" style="margin-left:auto" data-act="remmin" aria-expanded="'+(!remMin)+'">'+(remMin?'Show':'Minimize')+'</button></div>'+(remMin?'</div>':'<ul class="remind">'
+  if (dn.length) h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap'+(remMin?'':';margin-bottom:6px')+'"><h4 style="margin:0">Reminders due now</h4><span class="pace late'+(dn.some(o=>o.x.st==='late')?'':' hide')+'">'+dn.filter(o=>o.x.st==='late').length+' overdue</span><span class="pace">'+dn.filter(o=>o.x.st==='soon').length+' due within a week</span>'+minBtn(remMin, 'data-act="remmin"')+'</div>'+(remMin?'</div>':'<ul class="remind">'
     + dn.slice(0, 12).map(o=>'<li><input type="checkbox" data-chg="cl" data-rs="'+esc(o.r.id)+'" data-k="'+o.x.i.k+'" aria-label="Mark done: '+esc(o.x.i.l)+'"><span class="rw"><button type="button" class="lnk" style="padding:0;font-size:13px" data-act="go" data-h="r/'+esc(o.r.id)+'">'+esc(o.r.mandate||o.r.title)+'</button> · '+o.x.i.l+'</span>'+clDue(o.x)+'</li>').join('')
     + '</ul>'+(dn.length>12?'<div class="hint">And '+(dn.length-12)+' more inside the roadshows.</div>':'')+'</div>');
   h += '<div class="secttl">Open, '+up.length+'</div>';
@@ -945,6 +954,12 @@ function calHtml(all){
   for (let i=0; i<rs.length; i++) for (let j=i+1; j<rs.length; j++) if (rs[i].a <= rs[j].b && rs[j].a <= rs[i].b){
     const a = rs[i].a > rs[j].a ? rs[i].a : rs[j].a, b = rs[i].b < rs[j].b ? rs[i].b : rs[j].b;
     pairs.push(esc(rs[i].name)+' and '+esc(rs[j].name)+' ('+fmtRange(a, b)+')');
+  }
+  const head = '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap'+(MIN.cal?'':';margin-bottom:8px')+'"><h4 style="margin:0">Roadshow calendar</h4>'
+    + '<span class="pace '+(pairs.length?'late':'ok')+'">'+(pairs.length ? plural(pairs.length,'overlap') : 'No overlaps')+'</span>';
+  if (MIN.cal){
+    const nx = rs.find(o=>o.b>=t);
+    return head + '<span class="hint" style="margin:0">'+plural(rs.length,'roadshow')+' on the calendar'+(nx ? '. '+(nx.a<=t?'Underway':'Next')+': '+esc(nx.name)+', '+fmtRange(nx.a, nx.b) : '')+'</span>'+minBtn(true, 'data-act="secmin" data-k="cal"')+'</div></div>';
   }
   const last = rs.reduce((m,o)=>o.b>m?o.b:m, t), nW = Math.min(40, Math.floor(diffDays(mondayOf(last), w0)/7)+1);
   const leaveIn = (a, b) => QUIET.filter(q=>q.from<=b && q.to>=a);
@@ -982,9 +997,8 @@ function calHtml(all){
   }
   flushGap();
   const leg = rs.map(o=>'<button type="button" data-act="go" data-h="r/'+esc(o.r.id)+'" style="--c:'+o.col[0]+'"><i></i><b>'+esc(o.name)+'</b><span class="dt">'+fmtRange(o.a, o.b)+'</span><span class="geo">'+esc(calRoute(o.r))+'</span></button>').join('');
-  return '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><h4 style="margin:0">Roadshow calendar</h4>'
-    + '<span class="pace '+(pairs.length?'late':'ok')+'">'+(pairs.length ? plural(pairs.length,'overlap') : 'No overlaps')+'</span>'
-    + '<span class="hint" style="margin:0">From this week to the last roadshow. Each bar shows the city of every day. Bars sit on separate lines only when roadshows share a day.</span></div>'
+  return head
+    + '<span class="hint" style="margin:0">From this week to the last roadshow. Each bar shows the city of every day. Bars sit on separate lines only when roadshows share a day.</span>'+minBtn(false, 'data-act="secmin" data-k="cal"')+'</div>'
     + (pairs.length ? '<div style="font-size:12.5px;color:var(--bad);font-weight:700;margin-bottom:8px">Overlapping: '+pairs.join('; ')+'</div>' : '')
     + '<div class="calscroll"><div class="calin">'+body+'</div></div>'
     + '<div class="calleg">'+leg+'</div>'
@@ -1410,7 +1424,7 @@ function renderRequests(){
   let h = '<div class="crumb">Requests</div><div class="card ahead"><div class="row1"><h2>Meeting requests</h2><span class="win">Who was asked to set which meeting, and where each request stands.</span><button type="button" class="btn pri" style="margin-left:auto" data-act="rqnew">New request</button></div>'
     + '<div class="kpis" style="margin-top:14px">'+tile(rqMine().length,'Open for me')+tile(m ? openAll.filter(q=>q.from_id===m.id).length : 0,'Open, asked by me')+tile(nDep,'Open with deputies')+tile(openAll.length,'Open in total')+'</div></div>';
   /* deputies */
-  h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h4 style="margin:0">Requests to deputies</h4><span class="pace'+(nDep?' late':'')+'">'+nDep+' open</span>'+(MIN.dep?'':'<span class="hint" style="margin:0">Deputies do not use this platform. Follow up with them directly.</span>')+'<button type="button" class="lnk" style="margin-left:auto" data-act="secmin" data-k="dep" aria-expanded="'+(!MIN.dep)+'">'+(MIN.dep?'Show':'Minimize')+'</button></div>';
+  h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h4 style="margin:0">Requests to deputies</h4><span class="pace'+(nDep?' late':'')+'">'+nDep+' open</span>'+(MIN.dep?'':'<span class="hint" style="margin:0">Deputies do not use this platform. Follow up with them directly.</span>')+''+minBtn(MIN.dep, 'data-act="secmin" data-k="dep"')+'</div>';
   if (!MIN.dep){
     h += '<div class="dchips">'+S.deputies.map(d=>{ const n = openAll.filter(q=>q.to_id===d.id).length;
         return '<span class="dchip'+(F.rqdep===d.id?' on':'')+'"><button type="button" data-act="rqdep" data-id="'+esc(d.id)+'" title="Show only '+esc(d.name)+'"><b>'+esc(d.name)+'</b></button><span class="c'+(n?' hot':'')+'">'+n+'</span><button type="button" class="lnk" style="padding:0;font-size:12px" data-act="rqnew" data-to="'+esc(d.id)+'">Ask</button><button type="button" class="x" data-act="dpdel" data-id="'+esc(d.id)+'" title="Remove from the list">Remove</button></span>'; }).join('')
@@ -1422,7 +1436,7 @@ function renderRequests(){
   /* between RMs */
   h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h4 style="margin:0">Requests between RMs</h4><span class="pace">'+openAll.filter(q=>!isDep(q.to_id)).length+' open</span>'
     + (MIN.rm ? '' : '<select data-flt="rqwho" aria-label="Whose requests" style="border:0;border-radius:8px;padding:6px 9px;background:var(--fill);font-size:12.5px">'+(m ? opt('to','Asked to me',who)+opt('from','Asked by me',who) : '')+opt('all','Everyone',who)+'</select>')
-    + '<button type="button" class="lnk" style="margin-left:auto" data-act="secmin" data-k="rm" aria-expanded="'+(!MIN.rm)+'">'+(MIN.rm?'Show':'Minimize')+'</button></div>';
+    + ''+minBtn(MIN.rm, 'data-act="secmin" data-k="rm"')+'</div>';
   if (!MIN.rm) h += rq.length ? '<div class="tscroll" style="margin-top:10px"><table class="tb">'+RQ_HEAD+'<tbody>'+rqRows(rq)+'</tbody></table></div>' : '<div class="mutcell" style="margin-top:10px">No requests here.</div>';
   h += '</div><div class="fbarrow" style="margin-top:12px"><select data-flt="rqopen" aria-label="Open or closed">'+opt('open','Showing open requests only',F.rqopen)+opt('all','Showing open and closed',F.rqopen)+'</select></div>';
   return h;
