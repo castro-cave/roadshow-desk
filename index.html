@@ -147,6 +147,41 @@ footer{max-width:1400px;margin:0 auto;padding:0 20px 36px;color:var(--soft);font
 
 /* master list */
 .rsgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+/* home calendar: one row per week, one bar per roadshow, bars stack only when roadshows overlap */
+.calscroll{overflow-x:auto;margin:0 -4px;padding:0 4px}
+.calin{min-width:820px}
+.calwk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);row-gap:5px;padding-bottom:8px}
+.calwk:first-child{border-top:0}
+.calbg{grid-row:1/-1;border-left:1px solid var(--row);min-height:92px}
+.calbg.c1{border-left:0}
+.calbg.we{background:#fafaf8}
+.calbg.lv{background:rgba(182,149,91,.13)}
+.calbg.td{background:#edf4ef}
+.caldh{grid-row:1;position:relative;padding:6px 8px 2px;font-size:11.5px;color:var(--mut);display:flex;gap:6px;align-items:baseline;white-space:nowrap;overflow:hidden}
+.caldh b{font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums}
+.caldh.td b{background:var(--green);color:#fff;border-radius:999px;padding:0 7px}
+.caldh .mo{font-weight:700;color:var(--gold-d)}
+.caldh .ov{margin-left:auto;font-size:10.5px;font-weight:700;color:#fff;background:var(--bad);border-radius:999px;padding:0 7px}
+.caldh .lvt{margin-left:auto;font-size:10.5px;font-weight:700;color:var(--gold-d)}
+.calbar{position:relative;z-index:1;margin:0 3px;padding:0;border:1px solid var(--c);border-left-width:5px;border-radius:8px;background:var(--t);text-align:left;min-width:0;overflow:hidden;display:flex;flex-direction:column}
+.calbar.cont{border-left-width:1px;border-top-left-radius:0;border-bottom-left-radius:0;margin-left:0}
+.calbar.more{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
+.calbar:hover{box-shadow:0 2px 10px rgba(0,0,0,.14)}
+.calbar .cbt{display:flex;gap:8px;align-items:baseline;padding:5px 9px 3px;white-space:nowrap;overflow:hidden}
+.calbar .cbt b{color:var(--c);font-size:13.5px;overflow:hidden;text-overflow:ellipsis}
+.calbar .cbt span{font-size:11.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis}
+.calbar .cbd{display:grid;border-top:1px solid var(--c)}
+.calbar .cbd span{padding:4px 6px;font-size:12px;font-weight:700;color:var(--c);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:1px solid var(--c)}
+.calbar .cbd span:first-child{border-left:0}
+.calbar .cbd span.off{font-weight:400;opacity:.55}
+.calgap{border-top:1px solid var(--line);padding:9px 8px;font-size:12px;color:var(--soft);display:flex;gap:10px;flex-wrap:wrap}
+.calgap.lv{background:rgba(182,149,91,.13);color:var(--gold-d)}
+.calleg{display:flex;flex-direction:column;gap:5px;margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.calleg button{border:0;background:none;padding:0;text-align:left;display:flex;gap:9px;align-items:baseline;font-size:12.5px;min-width:0}
+.calleg i{flex:none;width:11px;height:11px;border-radius:3px;background:var(--c);transform:translateY(1px)}
+.calleg b{color:var(--c);white-space:nowrap}
+.calleg .dt{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+.calleg .geo{color:var(--mut)}
 .rscard{padding:0 0 16px;text-align:left;border:0;display:flex;flex-direction:column;gap:10px;min-width:0;overflow:hidden;transition:box-shadow .12s}
 .rscard>*:not(.ban){margin-left:18px;margin-right:18px}
 .ban{display:block;height:112px;background:linear-gradient(120deg,#17392b 0%,#384d34 62%,#b6955b 100%) center/cover no-repeat;border-bottom:3px solid var(--gold)}
@@ -876,6 +911,7 @@ function renderHome(){
     + '<span class="acts"><button type="button" class="btn pri" data-act="rsnew">Add roadshow</button></span></div>'
     + '<div class="kpis" style="margin-top:14px">'+tile(up.length,'Open roadshows')+tile(booked(c),'Meetings confirmed','of '+tgt+' targeted')+tile(c.tentative,'Tentative')+tile(c.target,'Target slots')+tile(past.length,'Completed')+'</div></div>';
   if (!all.length) return h + '<div class="card empty"><b>No roadshows yet.</b>Add the first one with its mandate, dates, geographies and meeting target.<br><button type="button" class="btn pri" data-act="rsnew">Add roadshow</button></div>';
+  h += calHtml(all);
   const dn = dueNow();
   if (dn.length) h += '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap'+(remMin?'':';margin-bottom:6px')+'"><h4 style="margin:0">Reminders due now</h4><span class="pace late'+(dn.some(o=>o.x.st==='late')?'':' hide')+'">'+dn.filter(o=>o.x.st==='late').length+' overdue</span><span class="pace">'+dn.filter(o=>o.x.st==='soon').length+' due within a week</span><button type="button" class="lnk" style="margin-left:auto" data-act="remmin" aria-expanded="'+(!remMin)+'">'+(remMin?'Show':'Minimize')+'</button></div>'+(remMin?'</div>':'<ul class="remind">'
     + dn.slice(0, 12).map(o=>'<li><input type="checkbox" data-chg="cl" data-rs="'+esc(o.r.id)+'" data-k="'+o.x.i.k+'" aria-label="Mark done: '+esc(o.x.i.l)+'"><span class="rw"><button type="button" class="lnk" style="padding:0;font-size:13px" data-act="go" data-h="r/'+esc(o.r.id)+'">'+esc(o.r.mandate||o.r.title)+'</button> · '+o.x.i.l+'</span>'+clDue(o.x)+'</li>').join('')
@@ -887,6 +923,72 @@ function renderHome(){
     if (F.showPast) h += '<div class="rsgrid">'+past.map(rsCard).join('')+'</div>';
   }
   return h;
+}
+/* ---------- home calendar ---------- */
+const CAL_COL = [['#17392b','#e6f0ea'],['#77521f','#f7eddb'],['#1f4e79','#e4eef7'],['#7a2e4d','#f7e6ee'],['#4a3f8f','#eae8f7'],['#0f6b6b','#e0f2f1'],['#8a4b12','#f9e9da'],['#5a5f1c','#f0f1da']];
+const CAL_CODE = {'abu dhabi':'AUH','dubai':'DXB','doha':'DOH','muscat':'MCT','riyadh':'RUH','jeddah':'JED','kuwait city':'KWT','singapore':'SGP','seoul':'SEL'};
+const mondayOf = d => addDays(d, -((dObj(d).getUTCDay()+6)%7));
+/* the cities of a roadshow in day order, repeats in a row merged: "Doha, Dubai, Muscat, Abu Dhabi, Dubai" */
+function calRoute(r){
+  const out = []; daysOf(r.id).forEach(d=>{ const c = (d.city||'').trim(); if (c && out[out.length-1]!==c) out.push(c); });
+  return out.length ? out.join(', ') : (r.geographies||'');
+}
+function calHtml(all){
+  const t = today(), w0 = mondayOf(t);
+  const rs = all.filter(r=>r.start_date && (r.end_date||r.start_date) >= w0).map(r=>({ r, a:r.start_date, b:r.end_date||r.start_date }))
+    .sort((x,y)=>x.a.localeCompare(y.a) || x.b.localeCompare(y.b) || (x.r.mandate||'').localeCompare(y.r.mandate||''));
+  const tbd = all.filter(r=>!r.start_date);
+  if (!rs.length) return '';
+  rs.forEach((o,i)=>{ o.col = CAL_COL[i % CAL_COL.length]; o.name = o.r.mandate||o.r.title; o.city = {}; daysOf(o.r.id).forEach(d=>{ o.city[d.day] = (d.city||'').trim(); }); });
+  /* overlaps: pairs of roadshows that share at least one day */
+  const pairs = [];
+  for (let i=0; i<rs.length; i++) for (let j=i+1; j<rs.length; j++) if (rs[i].a <= rs[j].b && rs[j].a <= rs[i].b){
+    const a = rs[i].a > rs[j].a ? rs[i].a : rs[j].a, b = rs[i].b < rs[j].b ? rs[i].b : rs[j].b;
+    pairs.push(esc(rs[i].name)+' and '+esc(rs[j].name)+' ('+fmtRange(a, b)+')');
+  }
+  const last = rs.reduce((m,o)=>o.b>m?o.b:m, t), nW = Math.min(40, Math.floor(diffDays(mondayOf(last), w0)/7)+1);
+  const leaveIn = (a, b) => QUIET.filter(q=>q.from<=b && q.to>=a);
+  let body = '', gapFrom = null, gapTo = null;
+  const flushGap = () => {
+    if (!gapFrom) return;
+    const lv = leaveIn(gapFrom, gapTo);
+    body += '<div class="calgap'+(lv.length?' lv':'')+'"><b>'+fmtRange(gapFrom, gapTo)+'</b><span>No roadshows'+(lv.length ? '. '+lv.map(q=>esc(q.label)+' '+fmtRange(q.from, q.to)).join(', ') : '')+'</span></div>';
+    gapFrom = gapTo = null;
+  };
+  for (let w=0; w<nW; w++){
+    const ws = addDays(w0, w*7), we = addDays(ws, 6), inW = rs.filter(o=>o.a<=we && o.b>=ws);
+    if (!inW.length && w>0){ if (!gapFrom) gapFrom = ws; gapTo = we; continue; }
+    flushGap();
+    /* lanes: a bar drops to a new line only when it shares a day with one already placed */
+    const lanes = [];
+    inW.forEach(o=>{ let k = lanes.findIndex(l=>l.every(p=>p.b<o.a || p.a>o.b)); if (k<0){ k = lanes.length; lanes.push([]); } lanes[k].push(o); o.lane = k; });
+    let h = '<div class="calwk" style="grid-template-rows:auto'+(lanes.length?' repeat('+lanes.length+',auto)':'')+'">';
+    for (let i=0; i<7; i++){
+      const d = addDays(ws, i), x = dObj(d), dow = x.getUTCDay(), n = inW.filter(o=>o.a<=d && o.b>=d).length, q = quietOn(d);
+      h += '<div class="calbg c'+(i+1)+(dow===0||dow===6?' we':'')+(q?' lv':'')+(d===t?' td':'')+'" style="grid-column:'+(i+1)+'"></div>';
+      h += '<div class="caldh'+(d===t?' td':'')+'" style="grid-column:'+(i+1)+'">'+WD[dow]+' <b>'+x.getUTCDate()+'</b>'+(i===0||x.getUTCDate()===1 ? '<span class="mo">'+MO[x.getUTCMonth()]+((x.getUTCMonth()===0&&x.getUTCDate()<=7)||(w===0&&i===0)?' '+x.getUTCFullYear():'')+'</span>' : '')
+        + (n>1 ? '<span class="ov" title="'+n+' roadshows on this day">'+n+' overlap</span>' : q && (d===q.from || i===0) ? '<span class="lvt">'+esc(q.label)+'</span>' : '')+'</div>';
+    }
+    inW.forEach(o=>{
+      const a = o.a<ws ? ws : o.a, b = o.b>we ? we : o.b, c1 = diffDays(a, ws)+1, n = diffDays(b, a)+1;
+      const c = counts(mtgsOf(o.r.id)), tg = +o.r.meeting_target||0;
+      let cells = '';
+      for (let i=0; i<n; i++){ const d = addDays(a, i), city = o.city[d]; const code = city && n>=6 ? (CAL_CODE[city.toLowerCase()]||city) : city; cells += '<span'+(city?' title="'+esc(fmtDay(d)+', '+city)+'"':' class="off"')+'>'+(city ? esc(code) : '&nbsp;')+'</span>'; }
+      h += '<button type="button" class="calbar'+(o.a<ws?' cont':'')+(o.b>we?' more':'')+'" data-act="go" data-h="r/'+esc(o.r.id)+'" style="grid-column:'+c1+'/span '+n+';grid-row:'+(o.lane+2)+';--c:'+o.col[0]+';--t:'+o.col[1]+'" aria-label="'+esc(o.name+', '+fmtRange(o.a, o.b)+', '+calRoute(o.r))+'">'
+        + '<span class="cbt"><b>'+esc(o.name)+'</b><span>'+(o.a<ws?'continues, ':'')+fmtRange(o.a, o.b)+' · '+booked(c)+' of '+tg+' confirmed</span></span>'
+        + '<span class="cbd" style="grid-template-columns:repeat('+n+',minmax(0,1fr))">'+cells+'</span></button>';
+    });
+    body += h + '</div>';
+  }
+  flushGap();
+  const leg = rs.map(o=>'<button type="button" data-act="go" data-h="r/'+esc(o.r.id)+'" style="--c:'+o.col[0]+'"><i></i><b>'+esc(o.name)+'</b><span class="dt">'+fmtRange(o.a, o.b)+'</span><span class="geo">'+esc(calRoute(o.r))+'</span></button>').join('');
+  return '<div class="card pcard" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><h4 style="margin:0">Roadshow calendar</h4>'
+    + '<span class="pace '+(pairs.length?'late':'ok')+'">'+(pairs.length ? plural(pairs.length,'overlap') : 'No overlaps')+'</span>'
+    + '<span class="hint" style="margin:0">From this week to the last roadshow. Each bar shows the city of every day. Bars sit on separate lines only when roadshows share a day.</span></div>'
+    + (pairs.length ? '<div style="font-size:12.5px;color:var(--bad);font-weight:700;margin-bottom:8px">Overlapping: '+pairs.join('; ')+'</div>' : '')
+    + '<div class="calscroll"><div class="calin">'+body+'</div></div>'
+    + '<div class="calleg">'+leg+'</div>'
+    + (tbd.length ? '<div class="hint">Not on the calendar, dates to be set: '+tbd.map(r=>esc(r.mandate||r.title)).join(', ')+'.</div>' : '')+'</div>';
 }
 function rsCard(r){
   const c = counts(mtgsOf(r.id)), ph = phase(r), p = pace(r), tg = +r.meeting_target||0, cl = clState(r);
